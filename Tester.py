@@ -39,11 +39,11 @@ class Player:
         self.flying = False  #without it player will instantly change direction 
         #ATTACKS
         self.occupied = False #if currently attacking cant attack again
-        self.attack_frame = 0
-        self.attack_cooldown = 0
-        self.attack_width = 30
-        self.attack_height = 15
-        self.attack_damage = 20
+        self.attack_cooldown = 30
+        self.attack_duration = 10
+        self.Primary_width = 30
+        self.Primary_height = 15
+        self.Primary_damage = 20
 
 
     def draw(self, screen):
@@ -106,15 +106,29 @@ class Player:
 
             if abs(self.hor_velocity) < 0.5: # may get noninteger velocities
                 self.hor_velocity = 0
-    def Primary_attack(self,keys):
-        if keys[pygame.K_k] and self.occupied == False:
+    
+    def Primary_attack(self, keys):
+        if keys[pygame.K_k] and not self.occupied and self.attack_cooldown == 0:
             self.occupied = True
-            self.attack_frame = 10
-            else:
-    def update_Priattack(self):
-        while self.occupied == True and self.attack_cooldown != 0:
+            self.attack_frame = self.attack_duration  
+            self.attack_cooldown = 40
+
+    def Primarycooldown(self):
+        if self.attack_cooldown > 0:
             self.attack_cooldown -= 1
-            
+
+        if self.occupied:
+            self.attack_frame -= 1
+            if self.attack_frame == 0:
+                self.occupied = False
+
+
+    def draw_Primary(self):
+        if self.direction_facing == "right":
+            return pygame.Rect(self.playerx + 10, self.playery - 2, self.Primary_width, self.Primary_height)
+        else:
+            return pygame.Rect(self.playerx - self.Primary_width, self.playery - 2, self.Primary_width, self.Primary_height)
+
 
 size = (700, 500)
 screen = pygame.display.set_mode(size)
@@ -141,13 +155,16 @@ while not done:
     # --- Screen-clearing code goes here
     # If you want a background image, replace this clear with blit'ing the
     # background image.
+    screen.fill(BLACK)
     keys = pygame.key.get_pressed()
     player.movement(keys)
     player.detect_ground()
-
-    screen.fill(BLACK)
+    player.Primary_attack(keys)
+    player.Primarycooldown()
     player.draw(screen)
-
+    if player.occupied:
+        pygame.draw.rect(screen, YELLOW, player.draw_Primary())
+    
     pygame.display.flip()
     clock.tick(60)
 
