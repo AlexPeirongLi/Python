@@ -58,7 +58,7 @@ class Player:
             if (self.playerx > platform.platformleftx and 
                 self.playerx < platform.platformrightx and 
                 self.playery + player_height >= platform.platformtop and 
-                self.playery + player_height <= platform.platformtop + 5): #leniency so that if character is slight below the floor does not teleport through
+                self.playery + player_height <= platform.platformtop + 10): #leniency so that if character is slight below the floor does not teleport through
                 
                 self.touch_ground = True
                 self.playery = platform.platformtop - player_height
@@ -124,11 +124,20 @@ class Player:
 
 
     def draw_Primary(self):
+        global attackcordx, attackcordy
         if self.direction_facing == "right":
-            return pygame.Rect(self.playerx + 10, self.playery - 2, self.Primary_width, self.Primary_height)
+            attackcordx = self.playerx + 10
+            attackcordy = self.playery - 2
+            return pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height)
         else:
-            return pygame.Rect(self.playerx - self.Primary_width, self.playery - 2, self.Primary_width, self.Primary_height)
-
+            attackcordx = self.playerx - self.Primary_width
+            attackcordy = self.playery - 2
+            return pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height)
+    #ITEM = ENEMY AND WALLS CHANGE PLATFORM LOOP TO APPEND THEIR X COORDINATES TO ARRAY ITEM
+    #def attack_collision(self):
+        #if attackcordx <= itemx <= attackcordx + self.Primary_width:
+        #    #Collision 
+        
 
 size = (700, 500)
 screen = pygame.display.set_mode(size)
@@ -169,3 +178,4 @@ while not done:
     clock.tick(60)
 
 pygame.quit()
+
