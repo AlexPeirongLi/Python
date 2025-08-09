@@ -1,4 +1,5 @@
 import pygame
+import math
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
@@ -11,6 +12,7 @@ BLUE = (0, 255, 255)
 player_height = 10
 playery = 190
 playerx = 190
+#
 
 pygame.init()
 #THROUGH PLATFORMS CAN GO UNDERNEATH
@@ -41,7 +43,7 @@ class Player:
         self.occupied = False #if currently attacking cant attack again
         self.attack_cooldown = 30
         self.attack_duration = 10
-        self.Primary_width = 30
+        self.Primary_width = 50
         self.Primary_height = 15
         self.Primary_damage = 20
 
@@ -123,20 +125,22 @@ class Player:
                 self.occupied = False
 
 
-    def draw_Primary(self):
+    def draw_Primary(self, screen):
         global attackcordx, attackcordy
         if self.direction_facing == "right":
             attackcordx = self.playerx + 10
             attackcordy = self.playery - 2
-            return pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height)
         else:
             attackcordx = self.playerx - self.Primary_width
             attackcordy = self.playery - 2
-            return pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height)
+        rect = pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height) #Rect() = box in which the ellipse fits
+        pygame.draw.ellipse(screen, YELLOW, rect)
+
     #ITEM = ENEMY AND WALLS CHANGE PLATFORM LOOP TO APPEND THEIR X COORDINATES TO ARRAY ITEM
     #def attack_collision(self):
-        #if attackcordx <= itemx <= attackcordx + self.Primary_width:
-        #    #Collision 
+        #if attackcordx <= itemx <= attackcordx + self.Primary_width and self.direction_facing == "left" and :
+        #   
+        #if attackcordx <= itemx <= attackcordx - self.Primary_width and self.direction_facing == "righ":
         
 
 size = (700, 500)
@@ -172,7 +176,8 @@ while not done:
     player.Primarycooldown()
     player.draw(screen)
     if player.occupied:
-        pygame.draw.rect(screen, YELLOW, player.draw_Primary())
+        player.draw_Primary(screen)
+
     
     pygame.display.flip()
     clock.tick(60)
