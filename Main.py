@@ -21,6 +21,16 @@ class Platform:
         self.platformheight = platformheight
         self.platformbottom = platformtop - platformheight  #don't want to teleport player above platform when walking under it
         self.platformrightx = platformleftx + platformwidth
+        #Platform
+        self.Platform_Sprite = pygame.image.load("Platform.png").convert_alpha()
+        self.Platform_Sprite = pygame.transform.scale(self.Platform_Sprite, (self.platformwidth, self.platformheight))
+        self.Platform_Mask = pygame.mask.from_surface(self.Platform_Sprite)
+        self.Platform_Rect = self.Platform_Sprite.get_rect(topleft=(platformleftx, platformtop)) #Rectangular dimensions of sprite
+        #self.PlatformX_From_Centre = half_screen_size_x - self.Platform_Rect.centre[0] #X coordinate distance of sprite from centre of screen
+        #self.PlatformY_From_Centre = half_screen_size_y - self.Platform_Rect.centre[1]
+    
+    def draw(self,screen):
+        screen.blit(self.Platform_Sprite, self.Platform_Rect.topleft)
 
 class Player:
     def __init__(self, playerx, playery, health, platforms):
@@ -55,16 +65,14 @@ class Player:
         self.Player_Rect = self.Player_Green_Sprite.get_rect() #Rectangular dimensions of sprite
         self.Player_Color = self.Player_Green_Sprite
 
-
     def draw(self, screen):
-        pygame.draw.rect(screen, RED, [self.playerx, self.playery, 10, self.player_height], 0)
-        for platform in self.platforms: #iteration to draw many platforms
-            pygame.draw.rect(screen, GREEN, [platform.platformleftx, platform.platformtop, platform.platformwidth, platform.platformheight], 0)
-            self.spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
-            self.player_bottom = self.playery + self.player_height
-            self.player_top = self.playery
-            self.spritey = self.player_top
-            screen.blit(self.Player_Color,(self.spritex, self.spritey))
+        pygame.draw.rect(screen, RED, [self.playerx, self.playery, self.player_width, self.player_height], 0)
+        spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
+        spritey = self.playery
+        screen.blit(self.Player_Color, (spritex, spritey))
+
+        if self.occupied:
+            self.draw_Primary(screen)
 
     def detect_ground(self):  
         self.touch_ground = False
@@ -177,12 +185,7 @@ player = Player(150, 340, 100, platforms)
 
 
 
-#Platform
-#Platform_Sprite = pygame.image.load("Platform.png").convert_alpha()
-#Platform_Mask = pygame.mask.from_surface(Platform_Sprite)
-#Platform_Rect = Platform_Sprite.get_rect() #Rectangular dimensions of sprite
-#PlatformX_From_Centre = half_screen_size_x - Platform_Rect.centre[0] #X coordinate distance of sprite from centre of screen
-#PlatformY_From_Centre = half_screen_size_y - Platform_Rect.centre[1]
+
 
 while not done:
     for event in pygame.event.get():
@@ -196,6 +199,9 @@ while not done:
     screen.fill(BLACK)
     keys = pygame.key.get_pressed()
     player.movement(keys)
+    for p in platforms:
+        p.draw(screen)
+
     player.detect_ground()
     player.Primary_attack(keys) #DO I NEED TO DO CALL ALL FUNCTONS OR INITIALISE
     player.Primarycooldown()
