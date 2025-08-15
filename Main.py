@@ -9,7 +9,9 @@ YELLOW = (255, 255, 0)
 BLUE = (0, 255, 255)
 
 
-
+Gravity = 0.6
+Terminal_velocity = 12
+Jump_velocity = -10
 
 pygame.init()
 #THROUGH PLATFORMS CAN GO UNDERNEATH
@@ -41,7 +43,7 @@ class Player:
         self.player_width = 10
         #MOVEMENT
         self.hor_velocity = 0
-        self.velocity = 0
+        self.vert_velocity = 0
         self.platforms = platforms
         self.touch_ground = True
         self.direction_facing = "right"
@@ -64,6 +66,11 @@ class Player:
         self.Player_Mask = pygame.mask.from_surface(self.Player_Green_Sprite)
         self.Player_Rect = self.Player_Green_Sprite.get_rect() #Rectangular dimensions of sprite
         self.Player_Color = self.Player_Green_Sprite
+    
+    def rect_pos(self):
+        spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
+        spritey = self.playery
+        return spritex, spritey
 
     def draw(self, screen):
         pygame.draw.rect(screen, RED, [self.playerx, self.playery, self.player_width, self.player_height], 0)
@@ -91,19 +98,20 @@ class Player:
 
         if keys[pygame.K_w] and self.touch_ground == True:
             self.touch_ground = False
-            self.velocity = -10  # Gravity effect
+            self.vert_velocity = Jump_velocity  
 
-        if not self.touch_ground:
-            self.velocity += 1
-        else:
-            self.velocity = 0
+        if self.touch_ground == False:
+            self.vert_velocity += Gravity
+            if self.vert_velocity > Terminal_velocity:
+                self.vert_velocity= Terminal_velocity
+            
         
         if abs(self.hor_velocity) > 1.1:
             self.flying = True
         else:
             self.flying = False
 
-        self.playery += self.velocity
+        self.playery += self.vert_velocity
         self.playerx += self.hor_velocity
         self.friction(keys)
         
@@ -188,18 +196,21 @@ while not done:
     keys = pygame.key.get_pressed()
     player.movement(keys)
 
+    player.Player_Rect.topleft = player.rect_pos()
     player.touch_ground = False
+
     for p in platforms:
         offset_x = p.Platform_Rect.x - player.Player_Rect.x   #(.x give leftmost x coord)
         offset_y = p.Platform_Rect.y - player.Player_Rect.y   #(.y gives topmost y coord)
         Collision_Point_Player_Platform = player.Player_Mask.overlap(p.Platform_Mask, (offset_x, offset_y))
         if Collision_Point_Player_Platform:
             player.playery = p.Platform_Rect.top - player.player_height
+            player.vert_velocity = 0
             player.touch_ground = True
+            player.Player_Rect.topleft = player.rect_pos()
             break #Stop checking if on ground after on ground
     
     for p in platforms:
-        
         p.draw(screen)
 
     player.Primary_attack(keys) #DO I NEED TO DO CALL ALL FUNCTONS OR INITIALISE
@@ -208,11 +219,7 @@ while not done:
     if player.occupied:
         player.draw_Primary(screen)
 
-    #result = Platform_Mask.overlap(Player_Mask, offset)
-    #if result:
-    #    Player_Color = Player_Red_Sprite
-    #else:
-    #    Player_Color = Player_Green_Sprite
+
 
     
     #screen.blit(Platform_Sprite,(PlatformX_From_Centre, PlatformY_From_Centre))
