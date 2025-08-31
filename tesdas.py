@@ -1,6 +1,8 @@
-def tobinary(numb):
-    while numb != 0:
-        Rem = numb % 2
-        tot += str(Rem)
-        numb = numb // 2
-    return tot
+def Octal(numb):
+    list = ""
+    while numb > 0:
+        remainder = numb % 8
+        numb = numb // 8
+        list = list + str(remainder)
+    reversedlist = list[::-1]
+    return reversedlist

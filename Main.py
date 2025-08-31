@@ -12,6 +12,7 @@ BLUE = (0, 255, 255)
 Gravity = 0.6
 Terminal_velocity = 12
 Jump_velocity = -10
+between_plat = False
 
 pygame.init()
 #THROUGH PLATFORMS CAN GO UNDERNEATH
@@ -33,6 +34,7 @@ class Platform:
     
     def draw(self,screen):
         screen.blit(self.Platform_Sprite, self.Platform_Rect.topleft)
+    
 
 class Player:
     def __init__(self, playerx, playery, health, platforms):
@@ -53,10 +55,10 @@ class Player:
         self.occupied = False #if currently attacking cant attack again
         self.attack_cooldown = 30
         self.attack_duration = 10
-        self.Primary_width = 50
-        self.Primary_height = 15
+        self.Primary_width = 100
+        self.Primary_height = 30
         self.Primary_damage = 20
-        #PLAYER Sprite
+        #PLAYER Character Sprite
         self.SpriteWidth = 50
         self.SpriteHeight = 50
         self.Player_Green_Sprite = pygame.image.load("Player_GREEN_Facing_Right.png").convert_alpha()
@@ -66,8 +68,18 @@ class Player:
         self.Player_Mask = pygame.mask.from_surface(self.Player_Green_Sprite)
         self.Player_Rect = self.Player_Green_Sprite.get_rect() #Rectangular dimensions of sprite
         self.Player_Color = self.Player_Green_Sprite
-    
-    def rect_pos(self):
+        #PLAYER Attack Sprite
+        self.Player_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
+        self.Player_Right_Attack = pygame.transform.scale(self.Player_Right_Attack, (self.Primary_width, self.Primary_height))
+        self.Attack_Right_Mask = pygame.mask.from_surface(self.Player_Right_Attack)
+        self.Attack_Right_Rect = self.Player_Right_Attack.get_rect()
+        self.Player_Left_Attack = pygame.image.load("Attack_Left.png").convert_alpha()
+        self.Player_Left_Attack = pygame.transform.scale(self.Player_Left_Attack, (self.Primary_width, self.Primary_height))
+        self.Attack_Left_Mask = pygame.mask.from_surface(self.Player_Left_Attack)
+        self.Attack_Left_Rect = self.Player_Left_Attack.get_rect()
+
+
+    def Sprite_rect_pos(self):
         spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
         spritey = self.playery
         return spritex, spritey
@@ -103,7 +115,7 @@ class Player:
         if self.touch_ground == False:
             self.vert_velocity += Gravity
             if self.vert_velocity > Terminal_velocity:
-                self.vert_velocity= Terminal_velocity
+                self.vert_velocity = Terminal_velocity
             
         
         if abs(self.hor_velocity) > 1.1:
@@ -133,10 +145,10 @@ class Player:
 
     def Primarycooldown(self):
         if self.attack_cooldown > 0:
-            self.attack_cooldown -= 1
+            self.attack_cooldown -= 1   #counts down cooldown
 
         if self.occupied:
-            self.attack_frame -= 1
+            self.attack_frame -= 1  #counts down how long attack lingers
             if self.attack_frame == 0:
                 self.occupied = False
 
@@ -144,13 +156,55 @@ class Player:
     def draw_Primary(self, screen):
         global attackcordx, attackcordy
         if self.direction_facing == "right":
-            attackcordx = self.playerx + 10
-            attackcordy = self.playery - 2
+            attackcordx = self.playerx + 30
+            attackcordy = self.playery + 13
+            screen.blit(self.Player_Right_Attack, (attackcordx, attackcordy))
+            self.Attack_Right_Rect.x = attackcordx
+            self.Attack_Right_Rect.y = attackcordy #JUST CHANGED
         else:
-            attackcordx = self.playerx - self.Primary_width
-            attackcordy = self.playery - 2
-        rect = pygame.Rect(attackcordx, attackcordy, self.Primary_width, self.Primary_height) #Rect() = box in which the ellipse fits
-        pygame.draw.ellipse(screen, YELLOW, rect)
+            attackcordx = self.playerx - self.Primary_width - 20
+            attackcordy = self.playery + 13
+            screen.blit(self.Player_Left_Attack, (attackcordx, attackcordy))
+            self.Attack_Right_Rect.x = attackcordx
+            self.Attack_Right_Rect.y = attackcordy
+
+    def Attack_Collision(self,plat):
+        if not self.occupied:  #currently attacking?
+            return False
+        
+        if self.direction_facing == "right":
+            atk_rect = self.Attack_Right_Rect
+            atk_mask = self.Attack_Right_Mask
+        else:
+            atk_rect = self.Attack_Left_Rect
+            atk_mask = self.Attack_Left_Mask
+        offset = (plat.Platform_Rect.x - atk_rect.x, plat.Platform_Rect.y - atk_rect.y)
+        overlap_result = atk_mask.overlap(plat.Platform_Mask, offset)
+        
+        if overlap_result is not None:
+            return True
+        else:
+            return False
+        
+    def Platform_Collision(self, plat, previous_top):
+        previous_bottom = previous_top + self.player_height
+        current_bottom  = self.playery + self.player_height
+        if not (self.vert_velocity >= 0 and previous_bottom <= plat.Platform_Rect.top <= current_bottom): #player needs to be falling and cross platform
+            return False #exits check if requirements not met
+        if (self.playerx + self.player_width) <= plat.Platform_Rect.left: #Player between platforms
+            return False
+        if self.playerx >= plat.Platform_Rect.right:
+            return False
+        #offset_x = plat.Platform_Rect.x - self.Player_Rect.x
+        #offset_y = plat.Platform_Rect.y - self.Player_Rect.y
+        #if not self.Player_Mask.overlap(plat.Platform_Mask, (offset_x, offset_y)): #if sprites dont collide exit check
+        #    return False
+        self.playery = plat.Platform_Rect.top - self.player_height
+        self.vert_velocity = 0
+        self.touch_ground = True
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
+        return True
+
 
     #ITEM = ENEMY AND WALLS CHANGE PLATFORM LOOP TO APPEND THEIR X COORDINATES TO ARRAY ITEM
     #def attack_collision(self):
@@ -175,7 +229,7 @@ clock = pygame.time.Clock()
 #THROUGH PLATFORM    
 platforms = [
     Platform(100, 400, 200, 10),
-    Platform(200, 350, 200, 10)
+    Platform(200, 370, 200, 10)
 ]
 player = Player(150, 340, 100, platforms)
 
@@ -192,34 +246,36 @@ while not done:
     # --- Screen-clearing code goes here
     # If you want a background image, replace this clear with blit'ing the
     # background image.
-    screen.fill(BLACK)
+    previous_top = player.playery #previous y position
+
     keys = pygame.key.get_pressed()
     player.movement(keys)
-
-    player.Player_Rect.topleft = player.rect_pos()
+    player.Player_Rect.topleft = player.Sprite_rect_pos()
     player.touch_ground = False
-
     for p in platforms:
-        offset_x = p.Platform_Rect.x - player.Player_Rect.x   #(.x give leftmost x coord)
-        offset_y = p.Platform_Rect.y - player.Player_Rect.y   #(.y gives topmost y coord)
-        Collision_Point_Player_Platform = player.Player_Mask.overlap(p.Platform_Mask, (offset_x, offset_y))
-        if Collision_Point_Player_Platform:
-            player.playery = p.Platform_Rect.top - player.player_height
-            player.vert_velocity = 0
-            player.touch_ground = True
-            player.Player_Rect.topleft = player.rect_pos()
-            break #Stop checking if on ground after on ground
-    
+        if player.Platform_Collision(p, previous_top):
+            break
+
+    player.Primary_attack(keys)
+    player.Primarycooldown()
+    screen.fill(BLACK)
     for p in platforms:
         p.draw(screen)
 
-    player.Primary_attack(keys) #DO I NEED TO DO CALL ALL FUNCTONS OR INITIALISE
-    player.Primarycooldown()
-    player.draw(screen)
     if player.occupied:
         player.draw_Primary(screen)
 
 
+    for p in platforms:
+        if player.Attack_Collision(p) == True:
+            player.hor_velocity *= -1
+            break
+
+    print(player.hor_velocity)
+    player.draw(screen)
+
+
+ 
 
     
     #screen.blit(Platform_Sprite,(PlatformX_From_Centre, PlatformY_From_Centre))
