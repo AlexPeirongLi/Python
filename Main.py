@@ -94,18 +94,13 @@ class Player:
         self.Attack_Up_Rect = self.Player_Up_Attack.get_rect()
 
     def Sprite_rect_pos(self):
-        spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
-        spritey = self.playery
-        return spritex, spritey
+        return self.playerx, self.playery
 
     def draw(self, screen):
-        pygame.draw.rect(screen, RED, [self.playerx, self.playery, self.player_width, self.player_height], 0)
-        spritex = self.playerx + (self.player_width - self.SpriteWidth) / 2
-        spritey = self.playery
-        screen.blit(self.Player_Color, (spritex, spritey))
-
+        screen.blit(self.Player_Color, (self.playerx, self.playery)) 
         if self.occupied:
             self.draw_Primary(screen)
+
 
     def movement(self, keys):
         if keys[pygame.K_d]:           
@@ -199,26 +194,26 @@ class Player:
 
     def draw_Primary(self, screen):
         if self.attack_direction == "right":
-            attackcordx = self.playerx + 30
-            attackcordy = self.playery + 13
+            attackcordx = self.playerx + self.SpriteWidth
+            attackcordy = self.playery + (self.SpriteHeight // 4)
             screen.blit(self.Player_Right_Attack, (attackcordx, attackcordy))
             self.Attack_Right_Rect.x = attackcordx
             self.Attack_Right_Rect.y = attackcordy #JUST CHANGED
         elif self.attack_direction == "left":
-            attackcordx = self.playerx - self.Primary_width - 20
-            attackcordy = self.playery + 13
+            attackcordx = self.playerx - self.Primary_width
+            attackcordy = self.playery + (self.SpriteHeight // 4)
             screen.blit(self.Player_Left_Attack, (attackcordx, attackcordy))
             self.Attack_Left_Rect.x = attackcordx
             self.Attack_Left_Rect.y = attackcordy
         elif self.attack_direction == "down":
-            attackcordx = self.playerx - 7
-            attackcordy = self.playery + self.player_height
+            attackcordx = self.playerx + self.SpriteWidth / 4 - 0.5
+            attackcordy = self.playery + self.SpriteHeight
             screen.blit(self.Player_Down_Attack, (attackcordx, attackcordy))
             self.Attack_Down_Rect.x = attackcordx
             self.Attack_Down_Rect.y = attackcordy
         elif self.attack_direction == "up":
-            attackcordx = self.playerx - 7
-            attackcordy = self.playery - self.player_height - 60
+            attackcordx = self.playerx + 12
+            attackcordy = self.playery - self.SpriteHeight * 2 - 2
             screen.blit(self.Player_Up_Attack, (attackcordx, attackcordy))
             self.Attack_Up_Rect.x = attackcordx
             self.Attack_Up_Rect.y = attackcordy            
@@ -226,7 +221,6 @@ class Player:
     def Attack_Collision(self,plat):
         if not self.occupied:  #currently attacking?
             return False
-        
         if self.attack_direction == "right":
             atk_rect = self.Attack_Right_Rect
             atk_mask = self.Attack_Right_Mask
@@ -248,11 +242,11 @@ class Player:
             return False
         
     def Platform_Collision(self, plat, previous_top):
-        previous_bottom = previous_top + self.player_height
-        current_bottom  = self.playery + self.player_height
+        previous_bottom = previous_top + self.SpriteHeight
+        current_bottom  = self.playery + self.SpriteHeight
         if not (self.vert_velocity >= 0 and previous_bottom <= plat.Platform_Rect.top <= current_bottom): #player needs to be falling and cross platform
             return False #exits check if requirements not met
-        if (self.playerx + self.player_width) <= plat.Platform_Rect.left: #Player between platforms
+        if (self.playerx + self.SpriteWidth) <= plat.Platform_Rect.left: #Player between platforms
             return False
         if self.playerx >= plat.Platform_Rect.right:
             return False
@@ -260,7 +254,7 @@ class Player:
         #offset_y = plat.Platform_Rect.y - self.Player_Rect.y
         #if not self.Player_Mask.overlap(plat.Platform_Mask, (offset_x, offset_y)): #if sprites dont collide exit check
         #    return False
-        self.playery = plat.Platform_Rect.top - self.player_height
+        self.playery = plat.Platform_Rect.top - self.SpriteHeight
         self.vert_velocity = 0
         self.touch_ground = True
         self.Player_Rect.topleft = self.Sprite_rect_pos()
@@ -287,7 +281,7 @@ half_screen_size_x = screen_size_x / 2
 half_screen_size_y = screen_size_y / 2
 
 size = (screen_size_x, screen_size_y)
-screen = pygame.display.set_mode(size)
+screen = pygame.display.set_mode(size, pygame.RESIZABLE)
  
 pygame.display.set_caption("My Game")
  
