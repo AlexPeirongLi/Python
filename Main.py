@@ -37,12 +37,14 @@ class Platform:
     
 
 class Player:
-    def __init__(self, playerx, playery, health, platforms):
+    def __init__(self, playerx, playery, platforms):
         self.playerx = playerx
         self.playery = playery
-        self.health = health
         self.player_height = 50
         self.player_width = 10
+
+        self.player_maxhp = 100
+        self.health = 100
         #MOVEMENT
         self.hor_velocity = 0
         self.vert_velocity = 0
@@ -106,6 +108,22 @@ class Player:
             self.draw_Primary(screen)
 
     def movement(self, keys):
+        if keys[pygame.K_d]:           
+            self.direction_facing = "right"   
+        elif keys[pygame.K_a]:                    
+            self.direction_facing = "left"   
+        
+        if keys[pygame.K_w]:                                 
+            self.aim_direction = "up"                          
+        elif keys[pygame.K_s] and not self.touch_ground:       
+            self.aim_direction = "down"                       
+        elif keys[pygame.K_a]:                                
+            self.aim_direction = "left"                       
+        elif keys[pygame.K_d]:                              
+            self.aim_direction = "right"                    
+        else:                                               
+            self.aim_direction = self.direction_facing
+
         if self.knockback_frames > 0:                   
             self.knockback_frames -= 1                    
             # ignore A/D and W/S during knockback         
@@ -118,26 +136,22 @@ class Player:
             return                                      
 
         if keys[pygame.K_d]:
-            self.direction_facing = "right"
             if self.hor_velocity <= 2 and self.flying == False:
                 self.hor_velocity = 2
             elif self.hor_velocity <= self.speed_cap and self.flying == True:
                 self.hor_velocity += 1.2
         
         if keys[pygame.K_a]:
-            self.direction_facing = "left"
             if self.hor_velocity >= -2 and self.flying == False:
                 self.hor_velocity = -2
             elif self.hor_velocity >= -self.speed_cap and self.flying == True:
                 self.hor_velocity -= 1.2
         
         if keys[pygame.K_s]:
-            self.direction_facing = "down"
             if self.touch_ground == False and self.vert_velocity_max >= self.vert_velocity:
                 self.vert_velocity += 0.5
                     
         if keys[pygame.K_w] and self.touch_ground == True:
-            self.direction_facing = "up"
             self.touch_ground = False
             self.vert_velocity = Jump_velocity  
 
@@ -171,7 +185,7 @@ class Player:
             self.occupied = True
             self.attack_frame = self.attack_duration  
             self.attack_cooldown = 40
-            self.attack_direction = self.direction_facing
+            self.attack_direction = self.aim_direction
 
     def Primarycooldown(self):
         if self.attack_cooldown > 0:
@@ -184,26 +198,25 @@ class Player:
 
 
     def draw_Primary(self, screen):
-        self.direction_facing = self.attack_direction 
-        if self.direction_facing == "right":
+        if self.attack_direction == "right":
             attackcordx = self.playerx + 30
             attackcordy = self.playery + 13
             screen.blit(self.Player_Right_Attack, (attackcordx, attackcordy))
             self.Attack_Right_Rect.x = attackcordx
             self.Attack_Right_Rect.y = attackcordy #JUST CHANGED
-        elif self.direction_facing == "left":
+        elif self.attack_direction == "left":
             attackcordx = self.playerx - self.Primary_width - 20
             attackcordy = self.playery + 13
             screen.blit(self.Player_Left_Attack, (attackcordx, attackcordy))
             self.Attack_Left_Rect.x = attackcordx
             self.Attack_Left_Rect.y = attackcordy
-        elif self.direction_facing == "down":
+        elif self.attack_direction == "down":
             attackcordx = self.playerx - 7
             attackcordy = self.playery + self.player_height
             screen.blit(self.Player_Down_Attack, (attackcordx, attackcordy))
             self.Attack_Down_Rect.x = attackcordx
             self.Attack_Down_Rect.y = attackcordy
-        elif self.direction_facing == "up":
+        elif self.attack_direction == "up":
             attackcordx = self.playerx - 7
             attackcordy = self.playery - self.player_height - 60
             screen.blit(self.Player_Up_Attack, (attackcordx, attackcordy))
@@ -252,6 +265,21 @@ class Player:
         self.touch_ground = True
         self.Player_Rect.topleft = self.Sprite_rect_pos()
         return True
+    
+class Healthbar:
+    def __init__(self, x, y, width, height):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+
+
+    def draw(self, surface, current_hp, max_hp):
+        ratio = current_hp / max_hp
+        pygame.draw.rect(surface, RED, (self.x, self.y, self.width, self.height))
+        pygame.draw.rect(surface, GREEN, (self.x, self.y, self.width * ratio, self.height))
+
+health_bar = Healthbar(30, 25, 300, 10)
 
 screen_size_x = 700
 screen_size_y = 500
@@ -274,7 +302,7 @@ platforms = [
     Platform(400, 170, 10, 500),
     Platform(100, 100, 10, 500)
 ]
-player = Player(150, 340, 100, platforms)
+player = Player(150, 340, platforms)
 
 while not done:
     for event in pygame.event.get():
@@ -299,8 +327,7 @@ while not done:
     screen.fill(BLACK)
     for p in platforms:
         p.draw(screen)
-    if player.occupied:
-        player.draw_Primary(screen)
+
 
 
     for p in platforms:
@@ -320,7 +347,8 @@ while not done:
                 player.touch_ground = False
     
     player.draw(screen)
-
+    health_bar.draw(screen, player.health, player.player_maxhp)
+    print(player.direction_facing)
     pygame.display.flip()
     clock.tick(60)
 
