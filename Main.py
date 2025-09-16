@@ -81,6 +81,9 @@ class Platform:
         self.Platform_Sprite = pygame.transform.scale(self.Platform_Sprite, (self.platformwidth, self.platformheight))
         self.Platform_Mask = pygame.mask.from_surface(self.Platform_Sprite)
         self.Drawn_Platform_Rect = self.Platform_Sprite.get_rect(topleft=(platformleftx, platformtop)) #Sets intial positon of platform
+        #Border
+        self.borderwidth = 10
+        self.borderheight = self.platformheight
 
         Collision_Sprite_Platform = self.Platform_Mask.get_bounding_rects()
         if Collision_Sprite_Platform:
@@ -93,10 +96,39 @@ class Platform:
             Collision_Sprite_Platform.w,
             Collision_Sprite_Platform.h
         )
-    
-    def draw(self,screen, offset):
-        screen.blit(self.Platform_Sprite, (self.Drawn_Platform_Rect.x - offset.x, self.Drawn_Platform_Rect.y - offset.y))
-    
+        
+    def _border_stop_y(self, x, w, platforms): #How tall border should be
+        base_top = self.Hitbox_Rect.top
+        leftsideofbar = x
+        rightsideofbar = x+w
+        closest_y = 0  #default stop position (top of world)
+
+        for p in platforms:
+            if p is self: #skip comparing platform to itself
+                continue
+            platformtocompare = p.Hitbox_Rect #checks if platform is above the current platform and horizontall overlaps
+            if platformtocompare.bottom <= base_top and (rightsideofbar > platformtocompare.left and leftsideofbar < platformtocompare.right): 
+                if platformtocompare.bottom > closest_y: #picks the platform closer to the y value of the platform
+                    closest_y = platformtocompare.bottom
+        return closest_y
+
+    def draw(self, screen, offset, platforms):
+        screen.blit(self.Platform_Sprite,(self.Drawn_Platform_Rect.x - offset.x, self.Drawn_Platform_Rect.y - offset.y)) #platform
+        border_top = self.Hitbox_Rect.top #sets bars at the correct location
+        left_x  = self.Hitbox_Rect.left
+        right_x = self.Hitbox_Rect.right - self.borderwidth
+
+        # LEFT Bar
+        left_stop = self._border_stop_y(left_x, self.borderwidth, platforms) #y value to stop
+        left_h = max(0, border_top - left_stop) #ensures positive value
+        if left_h > 0:
+            pygame.draw.rect(screen, YELLOW,pygame.Rect(left_x - offset.x,(border_top - left_h) - offset.y,self.borderwidth,left_h))
+
+        # RIGHT Bar
+        right_stop = self._border_stop_y(right_x, self.borderwidth, platforms)
+        right_h = max(0, border_top - right_stop)
+        if right_h > 0:
+            pygame.draw.rect(screen, YELLOW,pygame.Rect(right_x - offset.x,(border_top - right_h) - offset.y,self.borderwidth,right_h))
 
 class Player:
     def __init__(self, playerx, playery, platforms):
@@ -360,6 +392,21 @@ class Healthbar:
         pygame.draw.rect(surface, RED, (self.x, self.y, self.width, self.height))
         pygame.draw.rect(surface, GREEN, (self.x, self.y, self.width * ratio, self.height))
 
+class Melee_Enemy(Player):
+    def __init__(self, playerx, playery, platforms):
+        super().__init__(playerx, playery, platforms)
+        self.SpriteWidth = 50
+        self.SpriteHeight = 50
+        self.Melee_Enemy_Sprite = pygame.image.load("Enemy.png").convert_alpha()
+        self.Meelee_Enemy_Sprite = pygame.transform.scale(self.Enemy_Sprite, (self.SpriteWidth, self.SpriteHeight))
+        self.Player_Color = self.Enemy_Sprite 
+        self.Player_Mask = pygame.mask.from_surface(self.Enemy_Sprite)
+        self.Player_Rect = self.Enemy_Sprite.get_rect()
+    def Roam(self):
+        self.playerx += 2
+        #draw invisible 
+
+
 
 health_bar = Healthbar(30, 25, 300, 10)
 
@@ -450,7 +497,7 @@ while not done:
     camera.scroll()
     screen.fill(BLACK)
     for p in platforms:
-        p.draw(screen, camera.offset)
+        p.draw(screen, camera.offset, platforms)
     player.draw(screen, camera.offset)
     health_bar.draw(screen, player.health, player.player_maxhp)
 
