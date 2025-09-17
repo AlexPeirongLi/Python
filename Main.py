@@ -84,7 +84,8 @@ class Platform:
         #Border
         self.borderwidth = 10
         self.borderheight = self.platformheight
-
+        self.left_edge_rect = None
+        self.right_edge_rect = None
         Collision_Sprite_Platform = self.Platform_Mask.get_bounding_rects()
         if Collision_Sprite_Platform:
             Collision_Sprite_Platform = Collision_Sprite_Platform[0] #in case nothing in list dont check 
@@ -96,7 +97,7 @@ class Platform:
             Collision_Sprite_Platform.w,
             Collision_Sprite_Platform.h
         )
-        
+
     def _border_stop_y(self, x, w, platforms): #How tall border should be
         base_top = self.Hitbox_Rect.top
         leftsideofbar = x
@@ -112,23 +113,31 @@ class Platform:
                     closest_y = platformtocompare.bottom
         return closest_y
 
+
     def draw(self, screen, offset, platforms):
-        screen.blit(self.Platform_Sprite,(self.Drawn_Platform_Rect.x - offset.x, self.Drawn_Platform_Rect.y - offset.y)) #platform
-        border_top = self.Hitbox_Rect.top #sets bars at the correct location
+        screen.blit(self.Platform_Sprite,(self.Drawn_Platform_Rect.x - offset.x, self.Drawn_Platform_Rect.y - offset.y)) #Draw platform sprite
+
+        #LEFT BAR
+        border_top = self.Hitbox_Rect.top
         left_x  = self.Hitbox_Rect.left
         right_x = self.Hitbox_Rect.right - self.borderwidth
-
-        # LEFT Bar
-        left_stop = self._border_stop_y(left_x, self.borderwidth, platforms) #y value to stop
-        left_h = max(0, border_top - left_stop) #ensures positive value
+        left_stop = self._border_stop_y(left_x, self.borderwidth, platforms) #how far down the bar should extend
+        left_h = max(0, border_top - left_stop) #height of bar
         if left_h > 0:
-            pygame.draw.rect(screen, YELLOW,pygame.Rect(left_x - offset.x,(border_top - left_h) - offset.y,self.borderwidth,left_h))
+            self.left_edge_rect = pygame.Rect(left_x, border_top - left_h, self.borderwidth, left_h) #if bar height not 0 draw bar
+            pygame.draw.rect(screen, YELLOW,pygame.Rect(self.left_edge_rect.x - offset.x, self.left_edge_rect.y - offset.y, self.left_edge_rect.w, self.left_edge_rect.h))
+        else:
+            self.left_edge_rect = None
 
-        # RIGHT Bar
+        #RIGHT BAR
         right_stop = self._border_stop_y(right_x, self.borderwidth, platforms)
         right_h = max(0, border_top - right_stop)
+
         if right_h > 0:
-            pygame.draw.rect(screen, YELLOW,pygame.Rect(right_x - offset.x,(border_top - right_h) - offset.y,self.borderwidth,right_h))
+            self.right_edge_rect = pygame.Rect(right_x, border_top - right_h, self.borderwidth, right_h)
+            pygame.draw.rect(screen, YELLOW,pygame.Rect(self.right_edge_rect.x - offset.x, self.right_edge_rect.y - offset.y, self.right_edge_rect.w, self.right_edge_rect.h))
+        else:
+            self.right_edge_rect = None
 
 class Player:
     def __init__(self, playerx, playery, platforms):
@@ -378,6 +387,25 @@ class Player:
             return True
 
         return False
+    def Attack_Collision_Enemy(self, enemy):
+        if not self.occupied:
+            return False
+        if self.attack_direction == "right":
+            atk_rect = self.Attack_Right_Rect
+            atk_mask = self.Attack_Right_Mask
+        elif self.attack_direction == "left":
+            atk_rect = self.Attack_Left_Rect
+            atk_mask = self.Attack_Left_Mask
+        elif self.attack_direction == "down":
+            atk_rect = self.Attack_Down_Rect
+            atk_mask = self.Attack_Down_Mask
+        elif self.attack_direction == "up":
+            atk_rect = self.Attack_Up_Rect
+            atk_mask = self.Attack_Up_Mask
+        else:
+            return False
+        offset = (enemy.Player_Rect.x - atk_rect.x, enemy.Player_Rect.y - atk_rect.y)
+        return atk_mask.overlap(enemy.Player_Mask, offset) is not None
 
         
 class Healthbar:
@@ -392,20 +420,109 @@ class Healthbar:
         pygame.draw.rect(surface, RED, (self.x, self.y, self.width, self.height))
         pygame.draw.rect(surface, GREEN, (self.x, self.y, self.width * ratio, self.height))
 
+
 class Melee_Enemy(Player):
-    def __init__(self, playerx, playery, platforms):
-        super().__init__(playerx, playery, platforms)
+    def __init__(self, x, y, platforms):
+        super().__init__(x, y, platforms)
+        #Enemy Spirte
         self.SpriteWidth = 50
         self.SpriteHeight = 50
-        self.Melee_Enemy_Sprite = pygame.image.load("Enemy.png").convert_alpha()
-        self.Meelee_Enemy_Sprite = pygame.transform.scale(self.Enemy_Sprite, (self.SpriteWidth, self.SpriteHeight))
-        self.Player_Color = self.Enemy_Sprite 
+        self.Enemy_Sprite = pygame.image.load("Enemy.png").convert_alpha()
+        self.Enemy_Sprite = pygame.transform.scale(self.Enemy_Sprite, (self.SpriteWidth, self.SpriteHeight))
+        self.Player_Color = self.Enemy_Sprite
         self.Player_Mask = pygame.mask.from_surface(self.Enemy_Sprite)
         self.Player_Rect = self.Enemy_Sprite.get_rect()
-    def Roam(self):
-        self.playerx += 2
-        #draw invisible 
+        self.patrol_speed = 1
+        self.direction = 1  # 1 = right, -1 = left
+        self.aggro_radius = 150  #Enemy detection radius
+        self.chase_speed  = 3 
+        self.show_aggro   = True
 
+    def _standing_on_platform(self): #checks if currently standing on platform
+        feet_y = self.playery + self.SpriteHeight
+        for p in self.platforms:
+            box = p.Hitbox_Rect #collision box
+            if (self.playerx + self.SpriteWidth > box.left and self.playerx < box.right and abs(feet_y - box.top) <= 1): #if horizontally overlpaping and standing on surface (1 pixel tolerance)
+                return p #retursn which platform currently being stood on
+        return None
+
+    def Roam(self,player):
+        # centers for distance check
+        enemycentre_x = self.playerx + self.SpriteWidth  * 0.5  
+        enemycentre_y = self.playery + self.SpriteHeight * 0.5  
+        playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
+        playercentre_y = player.playery + player.SpriteHeight * 0.5
+
+        dx = playercentre_x - enemycentre_x   #difference in x
+        dy = playercentre_y - enemycentre_y   #difference in y
+        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
+        
+        if in_aggro:  #Face and move toward player's x 
+            self.direction = 1 if playercentre_x > enemycentre_x else -1 
+            self.hor_velocity = self.chase_speed * self.direction   
+        else: 
+            #Normal patrol 
+            self.direction_facing = "right" if self.direction > 0 else "left"   #Only in patrol mode
+            self.hor_velocity = self.patrol_speed * self.direction
+
+        self.playerx += self.hor_velocity
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
+        hit_wall = False
+        for p in self.platforms:
+            if self.Platform_Collision_H(p):
+                hit_wall = True
+        if hit_wall:
+            self.direction *= -1 #changes hor direction if collided
+
+        for p in self.platforms:
+            if self.direction > 0 and p.right_edge_rect and self.Player_Rect.colliderect(p.right_edge_rect): #if moving right and overlapping bar
+                self.direction = -1
+                self.playerx = p.right_edge_rect.left - self.SpriteWidth
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                break
+            if self.direction < 0 and p.left_edge_rect and self.Player_Rect.colliderect(p.left_edge_rect): #if moving left and overlapping bar
+                self.direction = 1
+                self.playerx = p.left_edge_rect.right
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                break
+
+        #Gravity
+        if not self.touch_ground: #only if airborne
+            self.vert_velocity += Gravity
+            if self.vert_velocity > Terminal_velocity:
+                self.vert_velocity = Terminal_velocity
+
+        previous_top = self.playery
+        self.playery += self.vert_velocity
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
+
+        landed = False
+        for p in self.platforms:
+            if self.Platform_Collision_V(p, previous_top):
+                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
+                    landed = True
+        self.touch_ground = landed
+        if landed:
+            self.vert_velocity = 0
+
+    def draw(self, screen, offset): 
+        screen.blit(self.Player_Color, (self.playerx - offset.x, self.playery - offset.y))  #Enemy sprite
+
+        #HEALTH BAR
+        bar_w = self.SpriteWidth                
+        bar_h = 6                                     
+        x = self.playerx - offset.x            
+        y = self.playery - 10 - offset.y              
+        hp = max(0, min(self.health, self.player_maxhp)) #makes sure hp within max hp and not below 0
+        ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0 
+
+        pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))                 
+        pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))    
+
+        if self.show_aggro: #draws aggro radius
+            aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x) 
+            aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
+            pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
 
 
 health_bar = Healthbar(30, 25, 300, 10)
@@ -432,6 +549,9 @@ platforms = [
 player = Player(150, 340, platforms)
 player.Player_Rect.topleft = player.Sprite_rect_pos()
 
+enemy = Melee_Enemy(300, 200, platforms)
+enemy.Player_Rect.topleft = enemy.Sprite_rect_pos()
+
 camera  = Camera(player)
 follow = Follow(camera, player)
 border = Border(camera, player)
@@ -452,7 +572,7 @@ while not done:
 
 
     previous_top = player.playery
-
+    enemy.Roam(player)
     keys = pygame.key.get_pressed()
     player.movement(keys)
 
@@ -477,28 +597,42 @@ while not done:
     # attacks
     player.Primary_attack(keys)
     player.Primarycooldown()
+    hit_something = False
+
     for p in platforms:
         if player.Attack_Collision(p):
-            player.attack_cooldown = player.attack_frame #rewards player for hitting target
-            if player.attack_direction == "right":
-                player.hor_velocity = -player.bounce_speed
-                player.knockback_frames = 10
-            elif player.attack_direction == "left":
-                player.hor_velocity = player.bounce_speed
-                player.knockback_frames = 10
-            elif player.attack_direction == "down":
-                player.vert_velocity = -12
-                player.touch_ground = False
-            elif player.attack_direction == "up":
-                player.vert_velocity = 12
-                player.touch_ground = False
+            hit_something = True 
             break
 
+
+    if not hit_something and player.Attack_Collision_Enemy(enemy): 
+        hit_something = True
+        enemy.health -= player.Primary_damage  
+
+
+    if hit_something: 
+        player.attack_cooldown = player.attack_frame  #rewards player by resetting cooldown
+        if player.attack_direction == "right":
+            player.hor_velocity = -player.bounce_speed
+            player.knockback_frames = 10
+        elif player.attack_direction == "left":
+            player.hor_velocity = player.bounce_speed
+            player.knockback_frames = 10
+        elif player.attack_direction == "down":
+            player.vert_velocity = -12
+            player.touch_ground = False
+        elif player.attack_direction == "up":
+            player.vert_velocity = 12
+            player.touch_ground = False
+    
+
+    
     camera.scroll()
     screen.fill(BLACK)
     for p in platforms:
         p.draw(screen, camera.offset, platforms)
     player.draw(screen, camera.offset)
+    enemy.draw(screen, camera.offset)
     health_bar.draw(screen, player.health, player.player_maxhp)
 
     pygame.display.flip()
