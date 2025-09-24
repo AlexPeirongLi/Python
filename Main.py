@@ -15,7 +15,7 @@ Jump_velocity = -10
 between_plat = False
 
 pygame.init()
-vec = pygame.math.Vector2 #added for camera allows maths operations with vectors
+vec = pygame.math.Vector2 #for camera allows maths operations with vectors
 
 class Camera:
     def __init__(self, player):
@@ -255,8 +255,7 @@ class Player:
 
 
         if self.knockback_frames > 0:                   
-            self.knockback_frames -= 1                    
-            # ignore A/D and W/S during knockback         
+            self.knockback_frames -= 1       # ignore A/D and W/S during knockback         
             if self.touch_ground == False:             
                 self.vert_velocity += Gravity           
                 if self.vert_velocity > Terminal_velocity:
@@ -299,7 +298,6 @@ class Player:
         else:
             self.flying = False
 
-        # NOTE: positions updated per-axis in main loop
         self.friction(keys)
 
     def friction(self, keys):  #needs friction so that the player does not keep on going when no keys are pressed
@@ -501,7 +499,7 @@ class Player:
             if dist2 <= 1: #if enemy and player basically same coords stop moving player
                 to_enemy.update(0, 0)
             else:
-                actualpullspeed = self.grapple_pull_speed * self.grapple_speed_mult   
+                actualpullspeed = self.grapple_pull_speed * self.grapple_speed_mult
                 to_enemy = to_enemy.normalize() * actualpullspeed                      #direction x speed
    
             self.playerx += to_enemy.x #move player towards enemy
@@ -545,16 +543,16 @@ class Melee_Enemy(Player):
         self.patrol_speed = 1
         self.direction = 1  # 1 = right, -1 = left
         self.aggro_radius = 150  #Enemy detection radius
-        self.chase_speed  = 3 
+        self.chase_speed  = 3
         self.show_aggro   = True
         #Attack
-        self.occupied = False        
-        self.attack_cooldown = 0         
-        self.attack_duration = 10   
+        self.occupied = False
+        self.attack_cooldown = 0
+        self.attack_duration = 10
         self.attack_direction = "right"
-        self.Primary_width = 100   
-        self.Primary_height = 30  
-        self.Primary_damage = 10        
+        self.Primary_width = 100
+        self.Primary_height = 30
+        self.Primary_damage = 10
 
         
         self.Enemy_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
@@ -568,14 +566,74 @@ class Melee_Enemy(Player):
         self.Enemy_Attack_Left_Rect = self.Enemy_Left_Attack.get_rect()  
 
         self.Enemy_Down_Attack = pygame.image.load("Attack_Down.png").convert_alpha()
-        self.Enemy_Down_Attack = pygame.transform.scale(self.Enemy_Down_Attack, (self.Primary_height, self.Primary_width))
+        self.Enemy_Down_Attack = pygame.transform.scale(self.Enemy_Down_Attack, (self.Primary_height, self.player_height))
         self.Enemy_Attack_Down_Mask = pygame.mask.from_surface(self.Enemy_Down_Attack)
         self.Enemy_Attack_Down_Rect = self.Enemy_Down_Attack.get_rect()
 
         self.Enemy_Up_Attack = pygame.image.load("Attack_Up.png").convert_alpha() 
-        self.Enemy_Up_Attack = pygame.transform.scale(self.Enemy_Up_Attack, (self.Primary_height, self.Primary_width))
+        self.Enemy_Up_Attack = pygame.transform.scale(self.Enemy_Up_Attack, (self.Primary_height, self.player_height))
         self.Enemy_Attack_Up_Mask = pygame.mask.from_surface(self.Enemy_Up_Attack)
-        self.Enemy_Attack_Up_Rect = self.Enemy_Up_Attack.get_rect()  
+        self.Enemy_Attack_Up_Rect = self.Enemy_Up_Attack.get_rect()
+
+        self.jump_speed = Jump_velocity      #vert jump speed
+        self.jump_hspeed = self.chase_speed  #hor jump speed
+        self.max_jump_sim_frames = 90         #number of frames jump test can last otherwise infinite jump state   
+
+        self.returning_to_center = False
+        self.return_target_x = 0.0
+        self.center_tolerance = 6.0
+        self.stuck_frames = 0         # Counts consecutive frames which enemy does not move so stuck
+        self.stuck_frame_limit = 18     # number of frames for enemy to realise it is stuck
+        self._last_x_for_stuck = float(x)      # previous x
+
+    def _start_return_to_center(self, cur_plat):
+        self.returning_to_center = True
+        self.return_target_x = cur_plat.Hitbox_Rect.centerx    #enemy tries to return to centre of platform
+        self.stuck_frames = 0
+        self._last_x_for_stuck = self.playerx
+
+    def _try_gap_jump(self, direction, cur_plat): #if moving left check if player can jump off left edge and land on platform and vice versa
+        if self.touch_ground == False:
+            return False
+        if direction < 0:  #direction -1 = left 1 = right if jumping left use left edge of enemy 
+            start_x = self.playerx
+        else:
+            start_x = self.playerx + self.SpriteWidth - 1
+        start_y = cur_plat.Hitbox_Rect.top - self.SpriteHeight                #aligns player and platform feet right on platform top
+        landing = self._simulate_jump_path(start_x, start_y, direction)
+        if landing is None:
+            return False  #no possible jumps dont jump
+        self.vert_velocity = self.jump_speed #jump
+        self.hor_velocity  = direction * self.jump_hspeed 
+        self.touch_ground  = False 
+        return True
+
+    def _simulate_jump_path(self, startingx, startingy, direction):
+        hor_vel = direction * self.jump_hspeed
+        vert_vel = self.jump_speed
+        x = float(startingx)
+        y = float(startingy)
+        prev_bottom = y + self.SpriteHeight
+
+        for _ in range(self.max_jump_sim_frames):
+            x += hor_vel
+            vert_vel += Gravity
+            if vert_vel > Terminal_velocity:
+                vert_vel = Terminal_velocity
+            y += vert_vel
+
+            test_left = int(x)
+            test_top  = int(y)
+            test_rect = pygame.Rect(test_left, test_top, self.SpriteWidth, self.SpriteHeight)
+            cur_bottom = y + self.SpriteHeight
+
+            for p in self.platforms:
+                top = p.Hitbox_Rect.top
+                if vert_vel > 0 and prev_bottom <= top <= cur_bottom: #if simulated player falling and overlap with platform verticaly
+                    if test_rect.right > p.Hitbox_Rect.left and test_rect.left  < p.Hitbox_Rect.right: #if overlap horizontally with platform
+                        return p.Hitbox_Rect
+            prev_bottom = cur_bottom 
+        return None
 
     def Attack_decide(self, player): 
         if self.attack_cooldown > 0 or self.occupied:  #If not occupied
@@ -652,7 +710,6 @@ class Melee_Enemy(Player):
         return None
 
     def Roam(self,player):
-        # centers for distance check
         enemycentre_x = self.playerx + self.SpriteWidth  * 0.5  
         enemycentre_y = self.playery + self.SpriteHeight * 0.5  
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
@@ -663,6 +720,57 @@ class Melee_Enemy(Player):
         in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
         self.Attack_decide(player)
 
+        cur_plat = self._standing_on_platform() 
+
+        #RETURN TO CENTRE ONCE CANT JUMP TO NEXT PLATFORM
+        if self.returning_to_center and cur_plat is not None:
+            center_x = float(self.return_target_x) #centre plat
+
+            if (self.playerx + self.SpriteWidth * 0.5) < center_x: #change direction depending if center is left or right of enemy
+                self.direction = 1
+            else:
+                self.direction = -1
+            self.hor_velocity = self.patrol_speed * self.direction
+
+            self.playerx += self.hor_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            for p in self.platforms:
+                self.Platform_Collision_H(p)
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+
+            if abs((self.playerx + self.SpriteWidth * 0.5) - center_x) <= self.center_tolerance:
+                self.returning_to_center = False #successfully returned to center
+                self.stuck_frames = 0
+
+            if abs(self.playerx - self._last_x_for_stuck) < 0.1:             #if x barely changes across frames enemy stuck
+                self.stuck_frames += 1 
+                if self.stuck_frames >= self.stuck_frame_limit:
+                    self.returning_to_center = False #stop trying to return to center
+                    self.stuck_frames = 0
+            else: #once moving again reset stuck frames so doesnt build up over time over things such as staircases
+                self.stuck_frames = 0 
+                self._last_x_for_stuck = self.playerx
+
+            if not self.touch_ground:
+                self.vert_velocity += Gravity
+                if self.vert_velocity > Terminal_velocity:
+                    self.vert_velocity = Terminal_velocity
+            previous_top = self.playery
+            self.playery += self.vert_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            landed = False
+
+            for p in self.platforms:
+                if self.Platform_Collision_V(p, previous_top):
+                    if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
+                        landed = True
+            self.touch_ground = landed 
+            if landed:
+                self.vert_velocity = 0
+            self.Attackcooldown()
+            return
+
+        #AGGRO
         if in_aggro:  #Face and move toward player's x 
             self.direction = 1 if playercentre_x > enemycentre_x else -1 
             self.hor_velocity = self.chase_speed * self.direction   
@@ -671,6 +779,7 @@ class Melee_Enemy(Player):
             self.direction_facing = "right" if self.direction > 0 else "left"   #Only in patrol mode
             self.hor_velocity = self.patrol_speed * self.direction
 
+        # move horizontally, resolve walls
         self.playerx += self.hor_velocity
         self.Player_Rect.topleft = self.Sprite_rect_pos()
         hit_wall = False
@@ -680,17 +789,26 @@ class Melee_Enemy(Player):
         if hit_wall:
             self.direction *= -1 #changes hor direction if collided
 
-        for p in self.platforms:
-            if self.direction > 0 and p.right_edge_rect and self.Player_Rect.colliderect(p.right_edge_rect): #if moving right and overlapping bar
-                self.direction = -1
-                self.playerx = p.right_edge_rect.left - self.SpriteWidth
+        if cur_plat is not None:
+            if self.direction > 0 and cur_plat.right_edge_rect and self.Player_Rect.colliderect(cur_plat.right_edge_rect): #if moving right and at edge and enemy overlpa with yellow rect
+                self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth 
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
-                break
-            if self.direction < 0 and p.left_edge_rect and self.Player_Rect.colliderect(p.left_edge_rect): #if moving left and overlapping bar
-                self.direction = 1
-                self.playerx = p.left_edge_rect.right
+                player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
+                if in_aggro and player_to_right and self.touch_ground:            
+                    if not self._try_gap_jump(+1, cur_plat):                 #if simulation says enemy is able to jump gap make enemy jump gap 
+                        self._start_return_to_center(cur_plat)               #otherwise make enemy try return to middle     
+                else:                                                             
+                    self.direction = -1                                         
+
+            if self.direction < 0 and cur_plat.left_edge_rect and self.Player_Rect.colliderect(cur_plat.left_edge_rect):    #moving left
+                self.playerx = cur_plat.left_edge_rect.right
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
-                break
+                player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
+                if in_aggro and player_to_left and self.touch_ground:
+                    if not self._try_gap_jump(-1, cur_plat):
+                        self._start_return_to_center(cur_plat)
+                else:
+                    self.direction = 1
 
         #Gravity
         if not self.touch_ground: #only if airborne
@@ -748,8 +866,8 @@ done = False
 clock = pygame.time.Clock()
 
 platforms = [
-    Platform(100, 400, 200, 200),
-    Platform(200, 370, 500, 10),
+    Platform(0, 350, 200, 200),
+    Platform(250, 370, 500, 10),
     Platform(400, 170, 10, 500),
     Platform(100, 100, 10, 500)
 ]
@@ -783,8 +901,8 @@ while not done:
     enemy.Roam(player)
     keys = pygame.key.get_pressed()
     player.movement(keys)
-    player.grapple_input(keys, enemy)     # <-- ADDED
-    player.grapple_update(enemy)          # <-- ADDED
+    player.grapple_input(keys, enemy)    
+    player.grapple_update(enemy)       
 
     player.playerx += player.hor_velocity
     player.Player_Rect.topleft = player.Sprite_rect_pos()

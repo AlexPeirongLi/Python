@@ -556,6 +556,10 @@ class Melee_Enemy(Player):
         self.Primary_height = 30  
         self.Primary_damage = 10        
 
+        # Jumping across gaps while chasing
+        self.jump_hspeed = 3.5   # horizontal speed during jump  # added
+        self.max_land_height_diff = 240  # how far up/down we can land (px)  # added
+
         
         self.Enemy_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
         self.Enemy_Right_Attack = pygame.transform.scale(self.Enemy_Right_Attack, (self.Primary_width, self.Primary_height))
@@ -576,6 +580,77 @@ class Melee_Enemy(Player):
         self.Enemy_Up_Attack = pygame.transform.scale(self.Enemy_Up_Attack, (self.Primary_height, self.Primary_width))
         self.Enemy_Attack_Up_Mask = pygame.mask.from_surface(self.Enemy_Up_Attack)
         self.Enemy_Attack_Up_Rect = self.Enemy_Up_Attack.get_rect()  
+
+    # --- Gap jump helpers (physics-based reach) ---
+    def _max_jump_dx(self, delta_y):                              # added
+        """                                                        # added
+        Given vertical difference to landing surface (delta_y px), # added
+        return max horizontal reach at speed self.jump_hspeed.     # added
+        """                                                        # added
+        v0 = Jump_velocity      # negative (up)                     # added
+        g  = Gravity            # positive                          # added
+        disc = v0*v0 + 2*g*delta_y                                  # added
+        if disc < 0:                                                # added
+            return 0.0                                              # added
+        t = (-v0 + math.sqrt(disc)) / g                             # added
+        if t <= 0:                                                  # added
+            return 0.0                                              # added
+        return self.jump_hspeed * t                                 # added
+
+    def _find_landing_platform(self, direction, exclude_platform=None):     # added
+        """                                                                # added
+        Look ahead in 'direction' (+1 right, -1 left) for a platform       # added
+        whose TOP we can land on. Skips exclude_platform.                  # added
+        """                                                                # added
+        feet_y = self.playery + self.SpriteHeight                          # added
+        best = None                                                        # added
+        best_dx = None                                                     # added
+
+        start_right = self.playerx + self.SpriteWidth                      # added
+        start_left  = self.playerx                                         # added
+
+        for p in self.platforms:                                           # added
+            if p is exclude_platform:                                      # added
+                continue                                                   # added
+
+            top = p.Hitbox_Rect.top                                        # added
+            delta_y = top - feet_y  # + below us, - above us               # added
+            if abs(delta_y) > self.max_land_height_diff:                   # added
+                continue                                                   # added
+
+            if direction > 0:                                              # added
+                dx = p.Hitbox_Rect.left - start_right                      # added
+            else:                                                          # added
+                dx = start_left - p.Hitbox_Rect.right                      # added
+
+            if dx < 0:                                                     # added
+                continue  # platform is behind us                          # added
+
+            max_dx = self._max_jump_dx(delta_y)                            # added
+            if dx <= max_dx:                                               # added
+                if best is None or dx < best_dx:                           # added
+                    best = p                                               # added
+                    best_dx = dx                                           # added
+
+        return best                                                        # added
+
+    def _try_gap_jump(self, direction, from_platform):                     # added
+        """                                                                # added
+        If there is a landable platform ahead, start a jump toward it.     # added
+        Returns True if we committed to a jump.                            # added
+        """                                                                # added
+        landing = self._find_landing_platform(direction, from_platform)    # added
+        if landing is None:                                                # added
+            return False                                                   # added
+
+        self.touch_ground = False                                          # added
+        self.vert_velocity = Jump_velocity                                 # added
+        self.hor_velocity = self.jump_hspeed * direction                   # added
+
+        # tiny nudge off the edge to avoid re-colliding with the bar       # added
+        self.playerx += 2 * direction                                      # added
+        self.Player_Rect.topleft = self.Sprite_rect_pos()                  # added
+        return True                                                        # added
 
     def Attack_decide(self, player): 
         if self.attack_cooldown > 0 or self.occupied:  #If not occupied
@@ -680,17 +755,36 @@ class Melee_Enemy(Player):
         if hit_wall:
             self.direction *= -1 #changes hor direction if collided
 
-        for p in self.platforms:
-            if self.direction > 0 and p.right_edge_rect and self.Player_Rect.colliderect(p.right_edge_rect): #if moving right and overlapping bar
-                self.direction = -1
-                self.playerx = p.right_edge_rect.left - self.SpriteWidth
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                break
-            if self.direction < 0 and p.left_edge_rect and self.Player_Rect.colliderect(p.left_edge_rect): #if moving left and overlapping bar
-                self.direction = 1
-                self.playerx = p.left_edge_rect.right
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                break
+        # Edge bars: at an edge while walking                         # added
+        cur_plat = self._standing_on_platform()                       # added
+        if cur_plat is not None:                                      # added
+            hit_right_edge = (self.direction > 0 and                 # added
+                              cur_plat.right_edge_rect and           # added
+                              self.Player_Rect.colliderect(cur_plat.right_edge_rect))  # added
+            hit_left_edge  = (self.direction < 0 and                 # added
+                              cur_plat.left_edge_rect and            # added
+                              self.Player_Rect.colliderect(cur_plat.left_edge_rect))   # added
+
+            if hit_right_edge or hit_left_edge:                      # added
+                # snap to edge                                       # added
+                if hit_right_edge:                                   # added
+                    self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth  # added
+                else:                                                # added
+                    self.playerx = cur_plat.left_edge_rect.right     # added
+                self.Player_Rect.topleft = self.Sprite_rect_pos()    # added
+
+                # figure which way the player is                     # added
+                toward_player_dir = 1 if playercentre_x > (self.playerx + self.SpriteWidth * 0.5) else -1  # added
+
+                # If chasing AND edge is toward the player, try a jump # added
+                if in_aggro and ((hit_right_edge and toward_player_dir > 0) or  # added
+                                 (hit_left_edge  and toward_player_dir < 0)):    # added
+                    if self._try_gap_jump(toward_player_dir, cur_plat):         # added
+                        pass  # committed to a jump                             # added
+                    else:                                                       # added
+                        self.direction *= -1  # no valid landing ahead, turn    # added
+                else:                                                           # added
+                    self.direction *= -1  # not chasing that way, turn          # added
 
         #Gravity
         if not self.touch_ground: #only if airborne
@@ -748,8 +842,8 @@ done = False
 clock = pygame.time.Clock()
 
 platforms = [
-    Platform(100, 400, 200, 200),
-    Platform(200, 370, 500, 10),
+    Platform(0, 350, 200, 200),
+    Platform(250, 370, 500, 10),
     Platform(400, 170, 10, 500),
     Platform(100, 100, 10, 500)
 ]
