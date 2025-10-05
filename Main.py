@@ -12,10 +12,76 @@ BLUE = (0, 255, 255)
 Gravity = 0.6
 Terminal_velocity = 12
 Jump_velocity = -10
-between_plat = False
 
 pygame.init()
 vec = pygame.math.Vector2 #for camera allows maths operations with vectors
+
+LEVELS = {
+    "Level1": {
+        "player_spawn": {"x": 150, "y": 340},
+        "platforms": {
+            "p1": {"x": 0, "y": 350, "w": 200, "h": 200},  
+            "p2": {"x": 250, "y": 370, "w": 500, "h": 200},
+            "p3": {"x": 400, "y": 110, "w": 10, "h": 500},
+            "p4": {"x": 100, "y": 100, "w": 10, "h": 500},
+        },
+        "enemies": {
+            "e1": {"x": 300, "y": 200},
+            "e2": {"x": 400, "y": 200},
+        },
+        "goals": {
+            "g1": {"x": 620, "y": 300, "w": 20, "h": 20}
+        },
+    },
+
+    "Level2": {
+        "player_spawn": {"x": 50, "y": 320},
+        "platforms": {
+            "p1": {"x": 0, "y": 420, "w": 800, "h": 10},
+            "p2": {"x": 140, "y": 330, "w": 140, "h": 10},
+            "p3": {"x": 340, "y": 270, "w": 140, "h": 10},
+            "p4": {"x": 540, "y": 210, "w": 140, "h": 10},
+            "p5": {"x": 300, "y": 120, "w": 10, "h": 120},
+        },
+        "enemies": {
+            "e1": {"x": 200, "y": 300},
+            "e2": {"x": 380, "y": 240},
+            "e3": {"x": 580, "y": 180},
+        },
+        "goals": {
+            "g1": {"x": 760, "y": 380, "w": 20, "h": 20}
+        },
+    },
+}
+
+def load_level(level_number):
+    current_level = LEVELS[level_number]
+    platforms = []
+    for key in current_level["platforms"]:
+        p = current_level["platforms"][key]
+        new_platform = Platform(p["x"], p["y"], p["w"], p["h"])
+        platforms.append(new_platform)
+
+    playerspawn = current_level["player_spawn"]
+    player = Player(playerspawn["x"], playerspawn["y"], platforms)
+    player.Player_Rect.topleft = player.Sprite_rect_pos()
+    player.spawn_x = playerspawn["x"]
+    player.spawn_y = playerspawn["y"]
+
+    enemies = []
+    for key in current_level["enemies"]: 
+        e = current_level["enemies"][key]
+        new_enemy = Melee_Enemy(e["x"], e["y"], platforms)
+        enemies.append(new_enemy)
+    for e in enemies:
+        e.Player_Rect.topleft = e.Sprite_rect_pos()
+
+    goals = []
+    for key in current_level["goals"]:
+        g = current_level["goals"][key]
+        goals.append(pygame.Rect(g["x"], g["y"], g["w"], g["h"]))
+
+    return platforms, player, enemies, goals
 
 class Camera:
     def __init__(self, player):
@@ -148,6 +214,8 @@ class Player:
 
         self.player_maxhp = 100
         self.health = 100
+        self.hurt_cooldown = 0       #frames of invulnerability after being hit so no unfair/unreactable interactions
+        self.hurt_cooldown_max = 20
         
         #MOVEMENT
         self.hor_velocity = 0
@@ -156,6 +224,7 @@ class Player:
         self.platforms = platforms
         self.touch_ground = True
         self.direction_facing = "right"
+        self.aim_direction = "right"
         self.speed_cap = 5
         self.flying = False  #without it player will instantly change direction
         self.flying_vel_threshold = 2
@@ -172,7 +241,7 @@ class Player:
         self.Primary_height = 30
         self.Primary_damage = 20
         self.knockback_frames = 0                 
-        self.bounce_speed = 7.5 
+        self.knockback_speed = 7.5 
         #GRAPPLER
         self.is_grappling = False         #Is grapple active                      
         self.grapple_extending = False    #Rope flying to enemy 
@@ -314,7 +383,7 @@ class Player:
         if keys[pygame.K_k] and not self.occupied and self.attack_cooldown == 0:
             self.occupied = True
             self.attack_frame = self.attack_duration  
-            self.attack_cooldown = 40
+            self.attack_cooldown = 30
             self.attack_direction = self.aim_direction
 
     def Primarycooldown(self):
@@ -324,6 +393,8 @@ class Player:
             self.attack_frame -= 1  #counts down how long attack lingers
             if self.attack_frame == 0:
                 self.occupied = False
+        if self.hurt_cooldown > 0:
+            self.hurt_cooldown -= 1
 
     def draw_Primary(self, screen, offset):
         if self.attack_direction == "right":
@@ -370,7 +441,26 @@ class Player:
             return False
         offset = (plat.Drawn_Platform_Rect.x - atk_rect.x, plat.Drawn_Platform_Rect.y - atk_rect.y)
         return atk_mask.overlap(plat.Platform_Mask, offset) is not None
-        
+    
+    def take_damage(self, attackdamage, direction):
+        if self.hurt_cooldown > 0:
+            return
+        self.health -= attackdamage
+        self.hurt_cooldown = self.hurt_cooldown_max
+        #KNOCKBACK FROM DAMAGE
+        if direction == "right":
+            self.hor_velocity = self.knockback_speed
+            self.knockback_frames = 10
+        elif direction == "left":
+            self.hor_velocity = -self.knockback_speed
+            self.knockback_frames = 10
+        elif direction == "down":
+            self.vert_velocity = 12
+            self.touch_ground = False
+        elif direction == "up":
+            self.vert_velocity = -12
+            self.touch_ground = False
+
     def Platform_Collision_V(self, plat, previous_top):
         box = plat.Hitbox_Rect
         prev_top = previous_top
@@ -874,8 +964,6 @@ health_bar = Healthbar(30, 25, 300, 10)
 
 screen_size_x = 700
 screen_size_y = 500
-half_screen_size_x = screen_size_x / 2
-half_screen_size_y = screen_size_y / 2
 
 size = (screen_size_x, screen_size_y)
 screen = pygame.display.set_mode(size, pygame.RESIZABLE)
@@ -884,20 +972,12 @@ pygame.display.set_caption("My Game")
 done = False
 clock = pygame.time.Clock()
 
-platforms = [
-    Platform(0, 350, 200, 200),
-    Platform(250, 370, 500, 10),
-    Platform(400, 170, 10, 500),
-    Platform(100, 100, 10, 500)
-]
 
-player = Player(150, 340, platforms)
-player.Player_Rect.topleft = player.Sprite_rect_pos()
-
-enemies = [Melee_Enemy(300, 200, platforms),
-           Melee_Enemy(400, 200, platforms)]  
-for x in enemies:
-    x.Player_Rect.topleft = x.Sprite_rect_pos() 
+Level_list = []
+for level_name in LEVELS:
+    Level_list.append(level_name) #add all levels/keys of levels into list
+current_level = 0
+platforms, player, enemies, goals = load_level(Level_list[current_level]) 
 
 camera  = Camera(player)
 follow = Follow(camera, player)
@@ -916,7 +996,12 @@ while not done:
                 camera.setmethod(auto)
             elif event.key == pygame.K_3:
                 camera.setmethod(border)
-
+            elif event.key == pygame.K_n: #SHORTCUT TO SWITCH TO NEXT LEVEL DELETE LATER
+                current_level = (current_level + 1) % len(Level_list)
+                platforms, player, enemies, goals = load_level(Level_list[current_level])
+                camera = Camera(player)
+                follow = Follow(camera, player)
+                camera.setmethod(follow)
 
     previous_top = player.playery
     for x in enemies:  
@@ -944,6 +1029,14 @@ while not done:
 
     player.touch_ground = landed
 
+    for x in goals:
+        if player.Player_Rect.colliderect(x):
+            current_level = (current_level + 1)
+            platforms, player, enemies, goals = load_level(Level_list[current_level])
+            camera = Camera(player)
+            follow = Follow(camera, player)
+            camera.setmethod(follow)
+            break
     # attacks
     player.Primary_attack(keys)
     player.Primarycooldown()
@@ -959,16 +1052,20 @@ while not done:
         for x in enemies:
             if player.Attack_Collision_Enemy(x):
                 hit_something = True  
-                x.health -= player.Primary_damage 
+                x.health -= player.Primary_damage
+                if x.health <= 0:                 
+                    if player.grapple_target is x:     
+                        player.cancel_grapple()           
+                    enemies.remove(x)                     
                 break
 
     if hit_something: 
         player.attack_cooldown = player.attack_frame  #rewards player by resetting cooldown
         if player.attack_direction == "right":
-            player.hor_velocity = -player.bounce_speed
-            player.knockback_frames = 10
+            player.hor_velocity = -player.knockback_speed
+            player.knockback_frames = 10 #horizontal speed on ground is instantly correct unlike air where its gradual need to use knockback frames to negate player input
         elif player.attack_direction == "left":
-            player.hor_velocity = player.bounce_speed
+            player.hor_velocity = player.knockback_speed
             player.knockback_frames = 10
         elif player.attack_direction == "down":
             player.vert_velocity = -12
@@ -977,13 +1074,48 @@ while not done:
             player.vert_velocity = 12
             player.touch_ground = False
     
+    for x in enemies:
+        if not x.occupied: #dont check enemies not currently attacking
+            continue
+        if x.attack_direction == "right":
+            atk_rect = x.Enemy_Attack_Right_Rect
+            atk_mask = x.Enemy_Attack_Right_Mask
+        elif x.attack_direction == "left":
+            atk_rect = x.Enemy_Attack_Left_Rect
+            atk_mask = x.Enemy_Attack_Left_Mask
+        elif x.attack_direction == "down":
+            atk_rect = x.Enemy_Attack_Down_Rect
+            atk_mask = x.Enemy_Attack_Down_Mask
+        elif x.attack_direction == "up":
+            atk_rect = x.Enemy_Attack_Up_Rect
+            atk_mask = x.Enemy_Attack_Up_Mask
+
+        offset = (player.Player_Rect.x - atk_rect.x, player.Player_Rect.y - atk_rect.y) #how far player from enemy attack
+        if atk_mask.overlap(player.Player_Mask, offset):
+            player.take_damage(x.Primary_damage, x.attack_direction)
+            break
 
     if landed:                               
         player.extra_jumps = player.max_extra_jumps
+    
+    if player.health <= 0:
+        player.playerx = player.spawn_x  #respawn point
+        player.playery = player.spawn_y
+        player.Player_Rect.topleft = player.Sprite_rect_pos()
+        player.hor_velocity = 0
+        player.vert_velocity = 0
+        player.health = player.player_maxhp
+        player.hurt_cooldown = player.hurt_cooldown_max  #spawn protection
+        player.cancel_grapple()
+
     camera.scroll()
     screen.fill(BLACK)
     for p in platforms:
         p.draw(screen, camera.offset, platforms)
+
+    for g in goals:
+        pygame.draw.rect(screen, WHITE, pygame.Rect(g.x - camera.offset.x, g.y - camera.offset.y, g.w, g.h))
+
     player.draw(screen, camera.offset)
     for x in enemies:
         x.draw(screen, camera.offset) 
@@ -993,4 +1125,3 @@ while not done:
     clock.tick(60)
 
 pygame.quit()
-
