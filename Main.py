@@ -188,6 +188,7 @@ class Player:
         self.grapple_speed_scale = 0.10  
         self.grapple_max_mult   = 3.0     #multiplier cap
         self.grapple_speed_mult = 1.0     
+        self.grapple_target = None  
         #PLAYER Character Sprite
         self.SpriteWidth = 50
         self.SpriteHeight = 50
@@ -351,7 +352,7 @@ class Player:
             self.Attack_Up_Rect.y = attackcordy            
 
     def Attack_Collision(self,plat):
-        if not self.occupied:  #currently attacking?
+        if self.occupied == False:  #currently attacking?
             return False
         if self.attack_direction == "right":
             atk_rect = self.Attack_Right_Rect
@@ -426,7 +427,7 @@ class Player:
         return False
 
     def Attack_Collision_Enemy(self, enemy):
-        if not self.occupied:
+        if self.occupied == False:
             return False
         if self.attack_direction == "right":
             atk_rect = self.Attack_Right_Rect
@@ -445,16 +446,16 @@ class Player:
         offset = (enemy.Player_Rect.x - atk_rect.x, enemy.Player_Rect.y - atk_rect.y)
         return atk_mask.overlap(enemy.Player_Mask, offset) is not None
 
-    def grapple_input(self, keys, enemy):                 
+    def grapple_input(self, keys, enemies):
         if keys[pygame.K_l] and not self.grapple_held and not self.is_grappling: #if L was already held and then pressed
-            if enemy is None:                 #if there is no enemies exit check
+            if len(enemies) == 0:                 #if there is no enemies exit check 
                 self.grapple_held = keys[pygame.K_l]
-                return
-                                                 
+                return 
+            self.grapple_target = nearest_enemy(self, enemies) #updates target
             playercentre_x = self.playerx + self.SpriteWidth * 0.5
             playercentre_y = self.playery + self.SpriteHeight * 0.5
-            enemycentre_x = enemy.playerx + enemy.SpriteWidth * 0.5 
-            enemycentre_y = enemy.playery + enemy.SpriteHeight * 0.5
+            enemycentre_x = self.grapple_target.playerx + self.grapple_target.SpriteWidth * 0.5  
+            enemycentre_y = self.grapple_target.playery + self.grapple_target.SpriteHeight * 0.5  
             self.grapple_start.x = playercentre_x #updating coords
             self.grapple_start.y = playercentre_y
             self.grapple_tip.x = playercentre_x
@@ -472,19 +473,18 @@ class Player:
             
         self.grapple_held = keys[pygame.K_l] #updates to be currently being held
 
-    def grapple_update(self, enemy):                            
-        if not self.is_grappling or enemy is None:
-            return
-                                   
-        enemycentre_x = enemy.playerx + enemy.SpriteWidth * 0.5
-        enemycentre_y = enemy.playery + enemy.SpriteHeight * 0.5
+    def grapple_update(self):  
+        if self.is_grappling == False or self.grapple_target == None: 
+            return           
+        enemycentre_x = self.grapple_target.playerx + self.grapple_target.SpriteWidth * 0.5
+        enemycentre_y = self.grapple_target.playery + self.grapple_target.SpriteHeight * 0.5
 
         if self.grapple_extending:                   
             self.grapple_tip += self.grapple_dir * self.grapple_speed #extend graple
             if (self.grapple_tip - self.grapple_start).length_squared() > (self.grapple_max_length * self.grapple_max_length):
                 self.cancel_grapple() #stop grapple extending if above grapple limit
                 return
-            elif enemy.Player_Rect.collidepoint(int(self.grapple_tip.x), int(self.grapple_tip.y)): #checks if grapple tip has entered the player rect
+            elif self.grapple_target.Player_Rect.collidepoint(int(self.grapple_tip.x), int(self.grapple_tip.y)): #checks if grapple tip has entered the player rect
                 self.grapple_extending = False
                 self.grapple_pulling = True
                 self.grapple_speed_mult = min(self.grapple_max_mult,1.0 + self.grapple_speed_scale * ((self.hor_velocity**2 + self.vert_velocity**2) ** 0.5))
@@ -506,13 +506,14 @@ class Player:
             self.playery += to_enemy.y
             self.Player_Rect.topleft = (self.playerx, self.playery)
                 
-            if self.Player_Rect.colliderect(enemy.Player_Rect):
+            if self.Player_Rect.colliderect(self.grapple_target.Player_Rect):
                 self.cancel_grapple()
 
     def cancel_grapple(self):                            
         self.is_grappling = False
         self.grapple_extending = False
         self.grapple_pulling = False
+        self.grapple_target = None
 
         
 class Healthbar:
@@ -615,7 +616,7 @@ class Melee_Enemy(Player):
         y = float(startingy)
         prev_bottom = y + self.SpriteHeight
 
-        for _ in range(self.max_jump_sim_frames):
+        for _ in range(self.max_jump_sim_frames):  #simulates jump for certain frames 
             x += hor_vel
             vert_vel += Gravity
             if vert_vel > Terminal_velocity:
@@ -630,7 +631,7 @@ class Melee_Enemy(Player):
             for p in self.platforms:
                 top = p.Hitbox_Rect.top
                 if vert_vel > 0 and prev_bottom <= top <= cur_bottom: #if simulated player falling and overlap with platform verticaly
-                    if test_rect.right > p.Hitbox_Rect.left and test_rect.left  < p.Hitbox_Rect.right: #if overlap horizontally with platform
+                    if test_rect.right > p.Hitbox_Rect.left and test_rect.left < p.Hitbox_Rect.right: #if overlap horizontally with platform
                         return p.Hitbox_Rect
             prev_bottom = cur_bottom 
         return None
@@ -671,7 +672,7 @@ class Melee_Enemy(Player):
                 self.occupied = False
 
     def draw_Primary(self, screen, offset): 
-        if not self.occupied:
+        if self.occupied == False:
             return
         if self.attack_direction == "right":
             ax = self.playerx + self.SpriteWidth
@@ -751,7 +752,7 @@ class Melee_Enemy(Player):
                 self.stuck_frames = 0 
                 self._last_x_for_stuck = self.playerx
 
-            if not self.touch_ground:
+            if self.touch_ground == False:
                 self.vert_velocity += Gravity
                 if self.vert_velocity > Terminal_velocity:
                     self.vert_velocity = Terminal_velocity
@@ -795,7 +796,7 @@ class Melee_Enemy(Player):
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
                 player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
                 if in_aggro and player_to_right and self.touch_ground:            
-                    if not self._try_gap_jump(+1, cur_plat):                 #if simulation says enemy is able to jump gap make enemy jump gap 
+                    if self._try_gap_jump(+1, cur_plat) == False:                 #if simulation says enemy is able to jump gap make enemy jump gap 
                         self._start_return_to_center(cur_plat)               #otherwise make enemy try return to middle     
                 else:                                                             
                     self.direction = -1                                         
@@ -805,13 +806,13 @@ class Melee_Enemy(Player):
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
                 player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
                 if in_aggro and player_to_left and self.touch_ground:
-                    if not self._try_gap_jump(-1, cur_plat):
+                    if self._try_gap_jump(-1, cur_plat) == False:
                         self._start_return_to_center(cur_plat)
                 else:
                     self.direction = 1
 
         #Gravity
-        if not self.touch_ground: #only if airborne
+        if self.touch_ground == False: #only if airborne
             self.vert_velocity += Gravity
             if self.vert_velocity > Terminal_velocity:
                 self.vert_velocity = Terminal_velocity
@@ -850,6 +851,24 @@ class Melee_Enemy(Player):
             pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
         self.draw_Primary(screen, offset) #draws attack
 
+def nearest_enemy(player, enemies):
+    if len(enemies) == 0:
+        return None
+    playerx_centre = player.playerx + player.SpriteWidth * 0.5
+    playery_centre = player.playery + player.SpriteHeight * 0.5  
+    closestenemy = None 
+    best_totdistance = None  
+    for x in enemies:  
+        enemycentrex = x.playerx + x.SpriteWidth * 0.5  
+        enemycentrey = x.playery + x.SpriteHeight * 0.5  
+        distancex = enemycentrex - playerx_centre 
+        distancey = enemycentrey - playery_centre 
+        totdistance = (distancex**2 + distancey**2)**1/2
+        if closestenemy is None or totdistance < best_totdistance: 
+            closestenemy = x 
+            best_totdistance = totdistance  
+    return closestenemy 
+
 
 health_bar = Healthbar(30, 25, 300, 10)
 
@@ -875,8 +894,10 @@ platforms = [
 player = Player(150, 340, platforms)
 player.Player_Rect.topleft = player.Sprite_rect_pos()
 
-enemy = Melee_Enemy(300, 200, platforms)
-enemy.Player_Rect.topleft = enemy.Sprite_rect_pos()
+enemies = [Melee_Enemy(300, 200, platforms),
+           Melee_Enemy(400, 200, platforms)]  
+for x in enemies:
+    x.Player_Rect.topleft = x.Sprite_rect_pos() 
 
 camera  = Camera(player)
 follow = Follow(camera, player)
@@ -898,11 +919,12 @@ while not done:
 
 
     previous_top = player.playery
-    enemy.Roam(player)
+    for x in enemies:  
+        x.Roam(player)  
     keys = pygame.key.get_pressed()
     player.movement(keys)
-    player.grapple_input(keys, enemy)    
-    player.grapple_update(enemy)       
+    player.grapple_input(keys, enemies)   
+    player.grapple_update()      
 
     player.playerx += player.hor_velocity
     player.Player_Rect.topleft = player.Sprite_rect_pos()
@@ -929,13 +951,16 @@ while not done:
     hit_something = False
 
     for p in platforms:
-        if player.Attack_Collision(p):
+        if player.Attack_Collision(p): 
             hit_something = True 
             break
 
-    if not hit_something and player.Attack_Collision_Enemy(enemy): 
-        hit_something = True
-        enemy.health -= player.Primary_damage  
+    if hit_something == False: #ensure only one hit is registered not multiple (e.g. hit two enemies same time or platform and enemies)
+        for x in enemies:
+            if player.Attack_Collision_Enemy(x):
+                hit_something = True  
+                x.health -= player.Primary_damage 
+                break
 
     if hit_something: 
         player.attack_cooldown = player.attack_frame  #rewards player by resetting cooldown
@@ -960,10 +985,12 @@ while not done:
     for p in platforms:
         p.draw(screen, camera.offset, platforms)
     player.draw(screen, camera.offset)
-    enemy.draw(screen, camera.offset)
+    for x in enemies:
+        x.draw(screen, camera.offset) 
     health_bar.draw(screen, player.health, player.player_maxhp)
 
     pygame.display.flip()
     clock.tick(60)
 
 pygame.quit()
+
