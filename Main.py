@@ -15,9 +15,115 @@ Jump_velocity = -10
 
 pygame.init()
 vec = pygame.math.Vector2 #for camera allows maths operations with vectors
+pygame.font.init()                   
+FONT = pygame.font.SysFont(None, 35)  
 
 LEVELS = {
-    "Level1": {
+    "Level1": { #entrance screen
+        "player_spawn": {"x": 100, "y": 550},
+        "platforms": {
+            "p1": {"x": 0, "y": 200, "w": 200, "h": 200}, #C 
+            "p2": {"x": 0, "y": 400, "w": 200, "h": 200},
+            "p3": {"x": 0, "y": -220, "w": 20, "h": 1000},
+            "p4": {"x": 320, "y": 200, "w": 50, "h": 200}, #A TOP
+            "p5": {"x": 300, "y": 235, "w": 50, "h": 200},#A LEFT
+            "p6": {"x": 280, "y": 270, "w": 50, "h": 200},
+            "p7": {"x": 260, "y": 305, "w": 50, "h": 200},
+            "p8": {"x": 240, "y": 340, "w": 50, "h": 200},
+            "p9": {"x": 220, "y": 375, "w": 50, "h": 200},
+            "p10": {"x": 200, "y": 410, "w": 50, "h": 200},
+            "p11": {"x": 340, "y": 235, "w": 50, "h": 200},#A RIGHT
+            "p12": {"x": 360, "y": 270, "w": 50, "h": 200},
+            "p13": {"x": 380, "y": 305, "w": 50, "h": 200},
+            "p14": {"x": 400, "y": 340, "w": 50, "h": 200},
+            "p15": {"x": 420, "y": 375, "w": 50, "h": 200},
+            "p16": {"x": 440, "y": 410, "w": 50, "h": 200},
+            "p17": {"x": 260, "y": 340, "w": 160, "h": 200}, #A MIDDLE
+            "p18": {"x": 500, "y": -220, "w": 20, "h": 1000}, #T BOTTOM
+            "p19": {"x": 430, "y": 200, "w": 180, "h": 200}, #T TOP
+            "p20": {"x": 670, "y": 200, "w": 200, "h": 200}, #C 
+            "p21": {"x": 670, "y": 400, "w": 200, "h": 200},
+            "p22": {"x": 670, "y": -220, "w": 20, "h": 1000},
+            "p23": {"x": 870, "y": 200, "w": 200, "h": 200}, #R
+            "p24": {"x": 870, "y": -220, "w": 20, "h": 1000},
+            "p25": {"x": 890, "y": 330, "w": 50, "h": 200},#R RIGHT
+            "p26": {"x": 940, "y": 365, "w": 50, "h": 200},
+            "p27": {"x": 990, "y": 400, "w": 50, "h": 200},
+            "p28": {"x": 870, "y": 300, "w": 200, "h": 200}, #R horizontal
+            "p29": {"x": 1050, "y": 120, "w": 20, "h": 400}, #R straight
+            "p30": {"x": 1100, "y": -220, "w": 20, "h": 1000},
+            "p31": {"x": 1120, "y": 400, "w": 100, "h": 200}, 
+            "p32": {"x": 1220, "y": -220, "w": 20, "h": 1000},
+            "p33": {"x": 1270, "y": 220, "w": 200, "h": 200}, #S
+            "p34": {"x": 1270, "y": 300, "w": 200, "h": 200},
+            "p35": {"x": 1270, "y": 390, "w": 200, "h": 200},
+            "p36": {"x": 1280, "y": 120, "w": 20, "h": 400}, #S VERT
+            "p37": {"x": 1440, "y": 210, "w": 20, "h": 400},
+            "p38": {"x": 1580, "y": 200, "w": 50, "h": 200}, #A TOP
+            "p39": {"x": 1560, "y": 235, "w": 50, "h": 200},#A LEFT
+            "p40": {"x": 1540, "y": 270, "w": 50, "h": 200},
+            "p41": {"x": 1520, "y": 305, "w": 50, "h": 200},
+            "p42": {"x": 1500, "y": 340, "w": 50, "h": 200},
+            "p43": {"x": 1480, "y": 375, "w": 50, "h": 200},
+            "p44": {"x": 1460, "y": 410, "w": 50, "h": 200},
+            "p45": {"x": 1600, "y": 235, "w": 50, "h": 200},#A RIGHT
+            "p46": {"x": 1620, "y": 270, "w": 50, "h": 200},
+            "p47": {"x": 1640, "y": 305, "w": 50, "h": 200},
+            "p48": {"x": 1660, "y": 340, "w": 50, "h": 200},
+            "p49": {"x": 1680, "y": 375, "w": 50, "h": 200},
+            "p50": {"x": 1700, "y": 410, "w": 50, "h": 200},
+            "p51": {"x": 1520, "y": 340, "w": 160, "h": 200}, #A MIDDLE
+            "p52": {"x": -80, "y": 520, "w": 2500, "h": 200}, #D
+            "p53": {"x": 1770, "y": -50, "w": 20, "h": 800},
+            "p54": {"x": 1770, "y": 400, "w": 50, "h": 200},
+            "p55": {"x": 1810, "y": 365, "w": 50, "h": 200},
+            "p56": {"x": 1830, "y": 330, "w": 50, "h": 200},
+            "p57": {"x": 1810, "y": 295, "w": 50, "h": 200},
+            "p58": {"x": 1770, "y": 260, "w": 50, "h": 200},
+            "p59": {"x": 1900, "y": -350, "w": 20, "h": 1200}, #E
+            "p60": {"x": 1900, "y": 220, "w": 160, "h": 200}, 
+            "p61": {"x": 1900, "y": 300, "w": 160, "h": 200},
+            "p62": {"x": 1900, "y": 390, "w": 160, "h": 200},
+            "p63": {"x": 2070, "y": 200, "w": 200, "h": 200}, #R
+            "p64": {"x": 2070, "y": -220, "w": 20, "h": 1000},
+            "p65": {"x": 2090, "y": 330, "w": 50, "h": 200},#R RIGHT
+            "p66": {"x": 2140, "y": 365, "w": 50, "h": 200},
+            "p67": {"x": 2190, "y": 400, "w": 50, "h": 200},
+            "p68": {"x": 2070, "y": 300, "w": 200, "h": 200}, #R horizontal
+            "p69": {"x": 2250, "y": 120, "w": 20, "h": 400}, #R straight
+
+
+        },
+        "enemies": {},
+        "goals": {
+            "g1": {"x": 2230, "y": 600, "w": 20, "h": 20}
+        },
+    },
+
+    
+    "Level2": { #tutorial
+        "player_spawn": {"x": 150, "y": 340},
+        "platforms": {
+            "p1": {"x": 100, "y": 350, "w": 200, "h": 200},  
+            "p2": {"x": 280, "y": 220, "w": 200, "h": 200},
+            "p3": {"x": 550, "y": 220, "w": 200, "h": 200},
+            "p4": {"x": 800, "y": 220, "w": 200, "h": 200},
+            "p5": {"x": 1000, "y": 0, "w": 200, "h": 200},
+            "p6": {"x": 1450, "y": 300, "w": 200, "h": 200},
+            "p7": {"x": 1070, "y": -730, "w": 20, "h": 1000},
+            "p8": {"x": 1800, "y": 300, "w": 200, "h": 200},
+
+
+        },
+        "enemies": {
+
+        },
+        "goals": {
+            "g1": {"x": 1900, "y": 300, "w": 20, "h": 20}
+        },
+    },
+
+    "Level3": {
         "player_spawn": {"x": 150, "y": 340},
         "platforms": {
             "p1": {"x": 0, "y": 350, "w": 200, "h": 200},  
@@ -34,17 +140,17 @@ LEVELS = {
         },
     },
 
-    "Level2": {
+    "Level4": {
         "player_spawn": {"x": 50, "y": 320},
         "platforms": {
-            "p1": {"x": 0, "y": 420, "w": 800, "h": 10},
-            "p2": {"x": 140, "y": 330, "w": 140, "h": 10},
-            "p3": {"x": 340, "y": 270, "w": 140, "h": 10},
-            "p4": {"x": 540, "y": 210, "w": 140, "h": 10},
+            "p1": {"x": 0, "y": 420, "w": 800, "h": 250},
+            "p2": {"x": 140, "y": 330, "w": 140, "h": 100},
+            "p3": {"x": 340, "y": 270, "w": 140, "h": 100},
+            "p4": {"x": 540, "y": 210, "w": 140, "h": 100},
             "p5": {"x": 300, "y": 120, "w": 10, "h": 120},
         },
         "enemies": {
-            "e1": {"x": 200, "y": 300},
+            "e1": {"x": 300, "y": 300},
             "e2": {"x": 380, "y": 240},
             "e3": {"x": 580, "y": 180},
         },
@@ -80,7 +186,6 @@ def load_level(level_number):
     for key in current_level["goals"]:
         g = current_level["goals"][key]
         goals.append(pygame.Rect(g["x"], g["y"], g["w"], g["h"]))
-
     return platforms, player, enemies, goals
 
 class Camera:
@@ -90,6 +195,13 @@ class Camera:
         self.offset_float = vec(0,0)
         self.Display_W, self.Display_H = pygame.display.get_surface().get_size()
         self.CONST = vec(-self.Display_W // 2 + player.SpriteWidth // 2, -self.Display_H // 2 + player.SpriteHeight // 2)
+
+    def refresh_center(self):
+        w, h = pygame.display.get_surface().get_size()
+        self.Display_W = w
+        self.Display_H = h 
+        self.CONST.x = -w // 2 + self.player.SpriteWidth // 2
+        self.CONST.y = -h // 2 + self.player.SpriteHeight // 2
 
     def setmethod(self, method):
         self.method = method
@@ -191,7 +303,7 @@ class Platform:
         left_h = max(0, border_top - left_stop) #height of bar
         if left_h > 0:
             self.left_edge_rect = pygame.Rect(left_x, border_top - left_h, self.borderwidth, left_h) #if bar height not 0 draw bar
-            pygame.draw.rect(screen, YELLOW,pygame.Rect(self.left_edge_rect.x - offset.x, self.left_edge_rect.y - offset.y, self.left_edge_rect.w, self.left_edge_rect.h))
+            #pygame.draw.rect(screen, YELLOW,pygame.Rect(self.left_edge_rect.x - offset.x, self.left_edge_rect.y - offset.y, self.left_edge_rect.w, self.left_edge_rect.h)) #COMMENTED OUT 
         else:
             self.left_edge_rect = None
 
@@ -201,7 +313,7 @@ class Platform:
 
         if right_h > 0:
             self.right_edge_rect = pygame.Rect(right_x, border_top - right_h, self.borderwidth, right_h)
-            pygame.draw.rect(screen, YELLOW,pygame.Rect(self.right_edge_rect.x - offset.x, self.right_edge_rect.y - offset.y, self.right_edge_rect.w, self.right_edge_rect.h))
+            #pygame.draw.rect(screen, YELLOW,pygame.Rect(self.right_edge_rect.x - offset.x, self.right_edge_rect.y - offset.y, self.right_edge_rect.w, self.right_edge_rect.h))
         else:
             self.right_edge_rect = None
 
@@ -228,9 +340,15 @@ class Player:
         self.speed_cap = 5
         self.flying = False  #without it player will instantly change direction
         self.flying_vel_threshold = 2
+        #Double Jump
         self.max_extra_jumps = 1          
         self.extra_jumps = self.max_extra_jumps  #how many extra jumps available
-        self.jump_held = False #ensures double jump only occurs when W is tapped not held
+        #Double Jump Reliability
+        self.jump_held = False  #ensures double jump only occurs when W is tapped not held
+        self.jump_buffer_frames = 6
+        self.jump_buffer_timer  = 0 
+        self.coyote_frames = 6
+        self.coyote_timer  = 0
 
         #ATTACKS
         self.occupied = False #if currently attacking cant attack again
@@ -321,7 +439,8 @@ class Player:
         if self.grapple_pulling:                      #If grapple has been attatched, player speed ignored so grapple constant speed    
             self.hor_velocity = 0                           
             self.vert_velocity = 0                    
-            return                                            
+            return                        
+                            
 
 
         if self.knockback_frames > 0:                   
@@ -348,15 +467,34 @@ class Player:
             if self.touch_ground == False and self.vert_velocity_max >= self.vert_velocity:
                 self.vert_velocity += 0.5
                      
-        if keys[pygame.K_w] and not self.jump_held:#W tapped
-            if self.touch_ground:        #if on ground normal jump if in air do double jump                               
-                self.touch_ground = False                             
-                self.vert_velocity = Jump_velocity                   
-            elif self.extra_jumps > 0:                              
-                self.vert_velocity = Jump_velocity               
-                self.extra_jumps -= 1                           
+        #COYOTE JUMP
+        w_down = keys[pygame.K_w]
+        pressed_this_frame = (w_down and not self.jump_held)
 
-        self.jump_held = keys[pygame.K_w] #updates if w being held down back to false when not being held down so only first input of W counted as only false for first input 
+        if pressed_this_frame:
+            self.jump_buffer_timer = self.jump_buffer_frames
+        elif self.jump_buffer_timer > 0:
+            self.jump_buffer_timer -= 1
+
+        if self.touch_ground:   
+            self.coyote_timer = self.coyote_frames #time available to ground jump when no longer on ground
+        elif self.coyote_timer > 0:
+            self.coyote_timer -= 1
+
+        if self.jump_buffer_timer > 0 and (self.touch_ground or self.coyote_timer > 0): #ground jump even if not touching ground within coyote timer
+            self.touch_ground = False
+            self.vert_velocity = Jump_velocity
+            self.extra_jumps = self.max_extra_jumps
+            self.jump_buffer_timer = 0
+            self.coyote_timer = 0
+        #DOUBLE JUMP
+        elif pressed_this_frame and not self.touch_ground and self.extra_jumps > 0: 
+            self.vert_velocity = Jump_velocity
+            self.extra_jumps -= 1
+            self.jump_buffer_timer = 0
+
+        self.jump_held = w_down #updates if w being held down back to false when not being held down so only first input of W counted as only false for first input 
+                            
 
         if self.touch_ground == False:
             self.vert_velocity += Gravity
@@ -985,6 +1123,8 @@ border = Border(camera, player)
 auto = Auto(camera, player)
 camera.setmethod(follow)
 
+crossed = False
+
 while not done:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -1108,6 +1248,7 @@ while not done:
         player.hurt_cooldown = player.hurt_cooldown_max  #spawn protection
         player.cancel_grapple()
 
+    camera.refresh_center()
     camera.scroll()
     screen.fill(BLACK)
     for p in platforms:
@@ -1115,6 +1256,29 @@ while not done:
 
     for g in goals:
         pygame.draw.rect(screen, WHITE, pygame.Rect(g.x - camera.offset.x, g.y - camera.offset.y, g.w, g.h))
+    
+    if Level_list[current_level] == "Level1":
+        prompt1 = FONT.render("Use W A S D to move -->", True, WHITE)
+        screen.blit(prompt1, (120 - camera.offset.x, 700 - camera.offset.y))
+        prompt2 = FONT.render("Enter Portal to Move on", True, WHITE)
+        screen.blit(prompt2, (2000 - camera.offset.x, 700 - camera.offset.y))
+    
+    if Level_list[current_level] == "Level2":
+        prompt1 = FONT.render("Press W again while in the air to double jump", True, WHITE)
+        screen.blit(prompt1, (-260 - camera.offset.x, 350 - camera.offset.y))
+        if player.playerx >= 300:
+            prompt2 = FONT.render("Strike the ground using K to repel yourself even higher", True, WHITE)
+            screen.blit(prompt2, (300 - camera.offset.x, 150 - camera.offset.y))
+
+        if player.playerx >= 1000:
+            prompt2 = FONT.render("Same repulsion can be done horizontally", True, WHITE)
+            screen.blit(prompt2, (1000 - camera.offset.x, 0 - camera.offset.y))
+
+        if player.playerx >= 1300:
+            crossed = True
+        if crossed:
+            prompt2 = FONT.render("Momentum from repulsion can be conserved to reach further", True, WHITE)
+            screen.blit(prompt2, (1200 - camera.offset.x, 220 - camera.offset.y))
 
     player.draw(screen, camera.offset)
     for x in enemies:
