@@ -166,6 +166,7 @@ def load_level(level_number):
     for key in current_level["platforms"]:
         p = current_level["platforms"][key]
         new_platform = Platform(p["x"], p["y"], p["w"], p["h"])
+        new_platform.level_key = key
         platforms.append(new_platform)
 
     playerspawn = current_level["player_spawn"]
@@ -469,7 +470,7 @@ class Player:
                      
         #COYOTE JUMP
         w_down = keys[pygame.K_w]
-        pressed_this_frame = (w_down and not self.jump_held)
+        pressed_this_frame = (w_down and self.jump_held == False)
 
         if pressed_this_frame:
             self.jump_buffer_timer = self.jump_buffer_frames
@@ -488,7 +489,7 @@ class Player:
             self.jump_buffer_timer = 0
             self.coyote_timer = 0
         #DOUBLE JUMP
-        elif pressed_this_frame and not self.touch_ground and self.extra_jumps > 0: 
+        elif pressed_this_frame and self.touch_ground == False and self.extra_jumps > 0: 
             self.vert_velocity = Jump_velocity
             self.extra_jumps -= 1
             self.jump_buffer_timer = 0
@@ -518,7 +519,7 @@ class Player:
                 self.hor_velocity = 0
     
     def Primary_attack(self, keys):
-        if keys[pygame.K_k] and not self.occupied and self.attack_cooldown == 0:
+        if keys[pygame.K_k] and self.occupied == False and self.attack_cooldown == 0:
             self.occupied = True
             self.attack_frame = self.attack_duration  
             self.attack_cooldown = 30
@@ -578,7 +579,7 @@ class Player:
         else:
             return False
         offset = (plat.Drawn_Platform_Rect.x - atk_rect.x, plat.Drawn_Platform_Rect.y - atk_rect.y)
-        return atk_mask.overlap(plat.Platform_Mask, offset) is not None
+        return bool(atk_mask.overlap(plat.Platform_Mask, offset))
     
     def take_damage(self, attackdamage, direction):
         if self.hurt_cooldown > 0:
@@ -672,8 +673,8 @@ class Player:
         else:
             return False
         offset = (enemy.Player_Rect.x - atk_rect.x, enemy.Player_Rect.y - atk_rect.y)
-        return atk_mask.overlap(enemy.Player_Mask, offset) is not None
-
+        return bool(atk_mask.overlap(enemy.Player_Mask, offset))
+        
     def grapple_input(self, keys, enemies):
         if keys[pygame.K_l] and not self.grapple_held and not self.is_grappling: #if L was already held and then pressed
             if len(enemies) == 0:                 #if there is no enemies exit check 
@@ -1122,13 +1123,73 @@ follow = Follow(camera, player)
 border = Border(camera, player)
 auto = Auto(camera, player)
 camera.setmethod(follow)
-
 crossed = False
+
+#WORLDEDITOR
+EDITOR_ENABLED = False
+editor_selected = None  #currently selected platform
+editor_drag_offset = (0, 0)  #distance of mouse to topleft of platform (keeps mouse on the part you clicked on platform instead of snapping topleft)
+
+def world_mouse(camera): #position of mouse during camera movement
+    mousex, mousey = pygame.mouse.get_pos()
+    return mousex + camera.offset.x, mousey + camera.offset.y
+
+def next_platform_key(level_name):
+    d = LEVELS[level_name]["platforms"]  #platform names e.g. "p1" 
+    n = 1
+    found = False
+
+    while found == False:  
+        found = True
+        for key in d.keys():
+            if key == "p" + str(n):
+                found = False
+                n += 1
+                break
+    return "p" + str(n)
+
+def sync_platform_to_level(level_name, plat): #write new plat into levels
+    LEVELS[level_name]["platforms"][plat.level_key]["x"] = plat.platformleftx
+    LEVELS[level_name]["platforms"][plat.level_key]["y"] = plat.platformtop
+    LEVELS[level_name]["platforms"][plat.level_key]["w"] = plat.platformwidth
+    LEVELS[level_name]["platforms"][plat.level_key]["h"] = plat.platformheight
+
+def create_platform_at(level_name, x, y, w=200, h=200):
+    key = next_platform_key(level_name)
+    LEVELS[level_name]["platforms"][key] = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+    p = Platform(int(x), int(y), int(w), int(h))
+    p.level_key = key
+    platforms.append(p) #add platform to list
+    return p
 
 while not done:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             done = True
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_l:  #Editor toggle
+            EDITOR_ENABLED = not EDITOR_ENABLED
+            editor_selected = None
+        if EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:  #cancel selection (Esc)
+            editor_selected = None
+        if EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_b:  #add platform at mouse position
+            world_x_coord, world_y_coord = world_mouse(camera)
+            width = 200
+            height = 200
+            p = create_platform_at(Level_list[current_level], world_x_coord - width//2, world_y_coord - height//2, width, height)
+            editor_selected = p #currentplat selected
+            editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:  #if left mouse button clicked Platform Select
+            world_x_coord, world_y_coord = world_mouse(camera)
+            picked = None
+            for p in platforms:
+                if p.Hitbox_Rect.collidepoint(world_x_coord, world_y_coord): #if mouse in plat hibox
+                    editor_selected = p
+                    editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
+                    break
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            if editor_selected is not None:
+                sync_platform_to_level(Level_list[current_level], editor_selected)
+
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_1:
                 camera.setmethod(follow)
@@ -1150,6 +1211,20 @@ while not done:
     player.movement(keys)
     player.grapple_input(keys, enemies)   
     player.grapple_update()      
+
+
+    if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:  #if currently held left mouse button change platform coords
+        world_x_coord, world_y_coord = world_mouse(camera)
+        new_x = int(world_x_coord - editor_drag_offset[0])
+        new_y = int(world_y_coord - editor_drag_offset[1])
+        p = editor_selected
+        p.platformleftx = new_x
+        p.platformtop   = new_y
+        p.platformbottom = p.platformtop + p.platformheight
+        p.platformrightx = p.platformleftx + p.platformwidth
+        p.Drawn_Platform_Rect.topleft = (p.platformleftx, p.platformtop)
+        plat_hitbox = pygame.Rect(0, 0, p.platformwidth, p.platformheight)
+        p.Hitbox_Rect = pygame.Rect(p.Drawn_Platform_Rect.x + plat_hitbox.x, p.Drawn_Platform_Rect.y + plat_hitbox.y, plat_hitbox.w, plat_hitbox.h)
 
     player.playerx += player.hor_velocity
     player.Player_Rect.topleft = player.Sprite_rect_pos()
@@ -1284,6 +1359,17 @@ while not done:
     for x in enemies:
         x.draw(screen, camera.offset) 
     health_bar.draw(screen, player.health, player.player_maxhp)
+
+    #EDITOR OVERLAY
+    if EDITOR_ENABLED:
+        for p in platforms:
+            r = pygame.Rect(p.Hitbox_Rect.x - camera.offset.x, p.Hitbox_Rect.y - camera.offset.y, p.Hitbox_Rect.w, p.Hitbox_Rect.h) #initial coords
+            pygame.draw.rect(screen, YELLOW, r, 1) #Yellow line around each platform
+        if editor_selected is not None:
+            p = editor_selected
+            r = pygame.Rect(p.Hitbox_Rect.x - camera.offset.x, p.Hitbox_Rect.y - camera.offset.y, p.Hitbox_Rect.w, p.Hitbox_Rect.h)
+            pygame.draw.rect(screen, BLUE, r, 2) #Blue on selected platform
+            screen.blit(FONT.render(p.level_key, True, WHITE), (r.x, r.y - 20)) #White text displaying platform name
 
     pygame.display.flip()
     clock.tick(60)
