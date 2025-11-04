@@ -1,6 +1,7 @@
 import pygame
 import math
 from abc import ABC, abstractmethod
+from save_system import SaveLoadSystem
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
@@ -159,6 +160,10 @@ LEVELS = {
         },
     },
 }
+
+save_sys = SaveLoadSystem(".pkl", "saves") #Load save file from folder "saves"
+if save_sys.check_for_file("levels"): #if there is a save replaces level dictionary with one saved
+    LEVELS = save_sys.load_data("levels")
 
 def load_level(level_number):
     current_level = LEVELS[level_number]
@@ -530,10 +535,10 @@ class Player:
             self.attack_cooldown -= 1   #counts down cooldown
         if self.occupied:
             self.attack_frame -= 1  #counts down how long attack lingers
-            if self.attack_frame == 0:
-                self.occupied = False
         if self.hurt_cooldown > 0:
             self.hurt_cooldown -= 1
+        if self.occupied and self.attack_frame == 0:
+            self.occupied = False
 
     def draw_Primary(self, screen, offset):
         if self.attack_direction == "right":
@@ -738,7 +743,7 @@ class Player:
             if self.Player_Rect.colliderect(self.grapple_target.Player_Rect):
                 self.cancel_grapple()
 
-    def cancel_grapple(self):                            
+    def cancel_grapple(self):
         self.is_grappling = False
         self.grapple_extending = False
         self.grapple_pulling = False
@@ -886,7 +891,11 @@ class Melee_Enemy(Player):
         elif playercentre_y > enemycentre_y and horizontal_leniencyforvert: #if player below enemy and close enough                            
             self.attack_direction = "down"                         
         else:                                                      
-            self.attack_direction = "right" if dx > 0 else "left"      
+            if dx > 0:
+                self.attack_direction = "right"
+            else:
+                self.attack_direction = "left"
+     
         #Attack done
         self.occupied = True                                         
         self.attack_frame = self.attack_duration                      
@@ -1002,11 +1011,17 @@ class Melee_Enemy(Player):
 
         #AGGRO
         if in_aggro:  #Face and move toward player's x 
-            self.direction = 1 if playercentre_x > enemycentre_x else -1 
+            if playercentre_x > enemycentre_x:
+                self.direction = 1
+            else:
+                self.direction = -1
             self.hor_velocity = self.chase_speed * self.direction   
         else: 
             #Normal patrol 
-            self.direction_facing = "right" if self.direction > 0 else "left"   #Only in patrol mode
+            if self.direction > 0:
+                self.direction_facing = "right"
+            else:
+                self.direction_facing = "left"#Only in patrol mode
             self.hor_velocity = self.patrol_speed * self.direction
 
         # move horizontally, resolve walls
@@ -1069,7 +1084,10 @@ class Melee_Enemy(Player):
         x = self.playerx - offset.x            
         y = self.playery - 10 - offset.y              
         hp = max(0, min(self.health, self.player_maxhp)) #makes sure hp within max hp and not below 0
-        ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0 
+        if self.player_maxhp > 0:
+            ratio = hp / self.player_maxhp
+        else:
+            ratio = 0
 
         pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))                 
         pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))    
@@ -1098,6 +1116,367 @@ def nearest_enemy(player, enemies):
             best_totdistance = totdistance  
     return closestenemy 
 
+class PauseMenu:
+    def __init__(self, manager):
+        self.manager = manager
+        self.is_open = False
+        self.panel_width= 520
+        self.panel_height = 360
+
+    def open(self):
+        self.is_open = True
+
+    def close(self):
+        self.is_open = False
+
+    def Screen_size(self):
+        return pygame.display.get_surface().get_size()
+
+    def Dim(self, alpha): #dims background
+        overlay = pygame.Surface(self.Screen_size(), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, alpha))
+        return overlay
+
+    def get_pause_panel_rect(self):  # returns the centered grey panel for initial pause menu
+        screenwidth, screenheight = self.Screen_size()
+        return pygame.Rect((screenwidth - self.panel_width)//2, (screenheight - self.panel_height)//2, self.panel_width, self.panel_height)
+
+    def _pause_buttons(self):  # computes the three button rects
+        panel = self.get_pause_panel_rect()
+        button_width = 220
+        button_height = 48
+        gap = 12
+        total_h = 3*button_height + 2*gap
+        buttonleftx = panel.x + (panel.w - button_width)//2 #calculation so button in centre
+        fistbutton_topy = panel.y + (panel.h - total_h)//2
+        levelselect = pygame.Rect(buttonleftx, fistbutton_topy, button_width, button_height)
+        controls = pygame.Rect(buttonleftx, fistbutton_topy + button_height + gap, button_width, button_height)
+        restart = pygame.Rect(buttonleftx, fistbutton_topy + 2*(button_height + gap), button_width, button_height)
+        return levelselect, controls, restart
+
+    def get_pause_levelselect_button_rect(self):
+        return self._pause_buttons()[0]
+    
+    def get_pause_controls_button_rect(self):
+        return self._pause_buttons()[1]
+    
+    def get_pause_restart_button_rect(self):
+        return self._pause_buttons()[2]
+
+    def draw(self, screen):
+        overlay = self.Dim(160)
+        screen.blit(overlay, (0, 0)) #draw image over the other
+
+        panel = self.get_pause_panel_rect()
+        pygame.draw.rect(screen, (80, 80, 80), panel) #grey menu
+        pygame.draw.rect(screen, WHITE, panel, 2) #white outline
+
+        title = FONT.render("Paused", True, WHITE)
+        screen.blit(title, (panel.x + 24, panel.y + 18)) #paste Paused in button
+
+        mousex, mousey = pygame.mouse.get_pos()
+
+        button1 = self.get_pause_levelselect_button_rect()
+        button2 = self.get_pause_controls_button_rect()
+        btn_rs  = self.get_pause_restart_button_rect()
+
+        hovered_1 = button1.collidepoint(mousex, mousey) #which button currently mouse ontop
+        hovered_ct = button2.collidepoint(mousex, mousey)
+        hovered_rs = btn_rs.collidepoint(mousex, mousey)
+
+        #Level Select
+        if hovered_1: #if hovered light grey box
+            color = (110, 110, 110)
+            text_color = WHITE
+        else:
+            color = (90, 90, 90)
+            text_color = (220, 220, 220)
+        pygame.draw.rect(screen, color, button1)         #draw box first
+        pygame.draw.rect(screen, WHITE, button1, 2)              #white outline
+        label1 = FONT.render("Level Select", True, text_color)   #then text
+        width1, height1 = label1.get_size()
+        screen.blit(label1, (button1.x + (button1.w - width1)//2,button1.y + (button1.h - height1)//2))
+
+        # Controls
+        if hovered_ct:
+            color = (110, 110, 110)
+            text_color = WHITE
+        else:
+            color = (90, 90, 90)
+            text_color = (220, 220, 220)
+        pygame.draw.rect(screen, color, button2)
+        pygame.draw.rect(screen, WHITE, button2, 2)
+        label2 = FONT.render("Controls", True, text_color)
+        width2, height2 = label2.get_size()
+        screen.blit(label2, (button2.x + (button2.w - width2)//2,button2.y + (button2.h - height2)//2))
+
+        # Restart
+        if hovered_rs:
+            color = (110, 110, 110)
+            text_color = WHITE
+        else:
+            color = (90, 90, 90)
+            text_color = (220, 220, 220)
+        pygame.draw.rect(screen, color, btn_rs)
+        pygame.draw.rect(screen, WHITE, btn_rs, 2)
+        label3 = FONT.render("Restart", True, text_color)
+        width3, height3 = label3.get_size()
+        screen.blit(label3, (btn_rs.x + (btn_rs.w - width3)//2,btn_rs.y + (btn_rs.h - height3)//2))
+
+
+    def handle_event(self, event): #change name
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE: #close menu if escape
+            self.close()
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1: #if left click on menu open menu depending on which button mouse is on
+            pos = pygame.mouse.get_pos()
+            if self.get_pause_restart_button_rect().collidepoint(pos):
+                self.manager.open_restart_menu()
+                return True
+            elif self.get_pause_levelselect_button_rect().collidepoint(pos):
+                self.manager.open_level_select_menu()
+                return True
+            elif self.get_pause_controls_button_rect().collidepoint(pos):
+                self.manager.open_help_menu()
+                return True
+        return False
+
+class HelpMenu(PauseMenu):
+    def draw(self, screen):
+        overlay = self.Dim(180)
+        screen.blit(overlay, (0, 0))
+
+        screenwidth, screenheight = self.Screen_size()
+        panel_w, panel_h = 520, 340
+        panel = pygame.Rect((screenwidth - panel_w)//2, (screenheight - panel_h)//2, panel_w, panel_h)
+
+        pygame.draw.rect(screen, (30, 30, 30), panel)
+        pygame.draw.rect(screen, WHITE, panel, 2)
+
+        lines = ["Controls","","W: Jump / Double Jump","A / D: Move Left / Right","S: Fast-fall while airborne","K: Primary Attack (repel/boost)","L: Grapple to nearest enemy","","ESC or Left Click: Close",]
+        y = panel.y + 24 #starting y for text
+
+        index = 0
+        for text in lines:
+            if index == 0:
+                color = YELLOW
+            else:
+                color = WHITE
+            textf = FONT.render(text, True, color)
+            screen.blit(textf, (panel.x + 24, y))
+            y += 36
+            index += 1
+
+    def handle_event(self, event):
+        if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            self.close()
+            self.manager.open_pause_menu()
+
+
+    def handle_event(self, event):
+        if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            self.close()
+            self.manager.open_pause_menu()
+
+class LevelSelectMenu(PauseMenu):
+    def get_level_select_panel_rect(self):
+        screenwidth, screenheight = self.Screen_size()
+        panel_w, panel_h = 560, 420
+        return pygame.Rect((screenwidth - panel_w)//2, (screenheight - panel_h)//2, panel_w, panel_h)
+
+    def level_select_boxes(self):
+        panel = self.get_level_select_panel_rect()
+        collumns = 3 #number columns in a row
+        padding = 16  #spacing between each panel
+        box_w = (panel.w - padding*(collumns+1)) // collumns
+        box_h = 70
+        indices = sorted(self.manager.unlocked_levels) #sorts already unlocked levels in order
+        rects = []
+        i = 0
+        for idx in indices:  # keep your variable name semantics
+            rowcurrent = i // collumns #find which row the panel is on
+            collumncurrent = i % collumns  #find which collumn the panel is in
+            x = panel.x + padding + collumncurrent*(box_w + padding)
+            y = panel.y + 70 + rowcurrent*(box_h + padding)
+            rects.append((idx, pygame.Rect(x, y, box_w, box_h)))  # return (level index, rect)
+            i += 1
+        return rects
+
+    def draw(self, screen):
+        overlay = self.Dim(200)
+        screen.blit(overlay, (0, 0))
+
+        panel = self.get_level_select_panel_rect()
+
+        pygame.draw.rect(screen, (40, 40, 40), panel) #main panel
+        pygame.draw.rect(screen, WHITE, panel, 2)
+
+        title = FONT.render("Level Select", True, WHITE)
+        screen.blit(title, (panel.x + 24, panel.y + 18))
+
+        mousex, mousey = pygame.mouse.get_pos()
+        boxes = self.level_select_boxes()
+
+        for box in boxes: #e.g.box = (2, <Rect(300, 200, 150, 70)) 0=level number 1=rect
+            levelnumb = box[0]
+            rect = box[1]
+            hovered = rect.collidepoint(mousex, mousey)
+
+            if hovered:
+                color = (100, 100, 100)
+            else:
+                color = (70, 70, 70)
+
+            pygame.draw.rect(screen, color, rect) #level button
+            pygame.draw.rect(screen, WHITE, rect, 2)
+
+            label = FONT.render(str(levelnumb + 1), True, WHITE)
+            labelwidth, lableheight = label.get_size()
+            screen.blit(label, (rect.x + (rect.w - labelwidth)//2, rect.y + (rect.h - lableheight)//2))
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.close()
+            self.manager.open_pause_menu()
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            mx, my = pygame.mouse.get_pos()
+            for idx, rect in self.level_select_boxes():
+                if rect.collidepoint(mx, my):
+                    self.manager.switch_level(idx)
+                    self.close()
+
+class RestartMenu(PauseMenu):  # inherits open/close + helpers
+    def _panel(self):
+        screenwidth, screenheight = self.Screen_size()
+        panelwidth, panelheight = 420, 220
+        return pygame.Rect((screenwidth - panelwidth)//2, (screenheight - panelheight)//2, panelwidth, panelheight)
+
+    def _buttons(self):
+        panel = self._panel()
+        button_w, button_h = 140, 46
+        gap = 24
+        y = panel.y + panel.h - button_h - 24
+        x1 = panel.x + (panel.w - (button_w*2 + gap))//2
+        x2 = x1 + button_w + gap
+        return pygame.Rect(x1, y, button_w, button_h), pygame.Rect(x2, y, button_w, button_h)  # Yes, No
+
+    def draw(self, screen):
+        overlay = self.Dim(180)
+        screen.blit(overlay,(0,0))
+
+        panel = self._panel()
+        pygame.draw.rect(screen,(50,50,50),panel) #restart panel
+        pygame.draw.rect(screen,WHITE,panel,2)
+
+        title = FONT.render("Restart level?", True, WHITE)
+        screen.blit(title,(panel.x+24, panel.y+24))
+
+        btn_yes, btn_no = self._buttons()
+        mousex, mousey = pygame.mouse.get_pos()
+
+        # Yes
+        if btn_yes.collidepoint(mousex, mousey): #if hovered on yes
+            color = (110, 110, 110)
+            text_color = WHITE
+        else:
+            color = (90, 90, 90)
+            text_color = (220, 220, 220)
+        pygame.draw.rect(screen, color, btn_yes)
+        pygame.draw.rect(screen, WHITE, btn_yes, 2)
+        Yestext = FONT.render("Yes", True, text_color)
+        width, height = Yestext.get_size()
+        screen.blit(Yestext, (btn_yes.x + (btn_yes.w - width)//2, btn_yes.y + (btn_yes.h - height)//2))
+
+        # No
+        if btn_no.collidepoint(mousex, mousey): #if hovered on no
+            color = (110, 110, 110)
+            text_color = WHITE
+        else:
+            color = (90, 90, 90)
+            text_color = (220, 220, 220)
+        pygame.draw.rect(screen, color, btn_no)
+        pygame.draw.rect(screen, WHITE, btn_no, 2)
+        Notext = FONT.render("No", True, text_color)
+        wn, hn = Notext.get_size()
+        screen.blit(Notext, (btn_no.x + (btn_no.w - wn)//2, btn_no.y + (btn_no.h - hn)//2))
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.close()
+            self.manager.open_pause_menu()
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            mx, my = pygame.mouse.get_pos()
+            btn_yes, btn_no = self._buttons()
+            if btn_yes.collidepoint(mx, my):
+                self.manager.respawn_player()
+                self.close()
+                return True
+            if btn_no.collidepoint(mx, my):
+                self.close()
+                self.manager.open_pause_menu()
+                return True
+        return False
+
+class MenuManager:
+    def __init__(self, respawn, level_switch, get_unlocked_levels):
+        self.pause_menu = PauseMenu(self)
+        self.help_menu = HelpMenu(self)
+        self.level_select_menu = LevelSelectMenu(self)
+        self.restart_menu = RestartMenu(self)
+        self.active_menu = None
+
+        self.respawn = respawn
+        self.level_switch = level_switch
+        self.get_unlocked_levels = get_unlocked_levels
+        self.unlocked_levels = self.get_unlocked_levels()
+
+    def open_pause_menu(self):
+        self.active_menu = self.pause_menu
+        self.pause_menu.open()
+
+    def open_help_menu(self):
+        self.active_menu = self.help_menu
+        self.help_menu.open()
+
+    def open_level_select_menu(self):
+        self.active_menu = self.level_select_menu
+        self.level_select_menu.open()
+
+    def open_restart_menu(self):
+        self.active_menu = self.restart_menu
+        self.restart_menu.open()
+
+    def close_active(self):
+        if self.active_menu:
+            self.active_menu.close()
+            self.active_menu = None
+
+    def is_any_menu_open(self):
+        if self.active_menu is None:
+            return False
+        else:
+            return self.active_menu.is_open
+
+    def handle_event(self, event):
+        if not self.is_any_menu_open(): #if no menu is open
+            return False
+        handled = self.active_menu.handle_event(event) #passes current input to whatever menu is active
+        if not self.active_menu.is_open:
+            self.active_menu = None
+        return handled
+
+    def draw(self, screen):
+        if self.is_any_menu_open():
+            self.active_menu.draw(screen)
+
+    def respawn_player(self):
+        self.respawn()
+
+    def switch_level(self, idx):
+        self.level_switch(idx)
+        self.unlocked_levels = self.get_unlocked_levels()
 
 health_bar = Healthbar(30, 25, 300, 10)
 
@@ -1117,6 +1496,7 @@ for level_name in LEVELS:
     Level_list.append(level_name) #add all levels/keys of levels into list
 current_level = 0
 platforms, player, enemies, goals = load_level(Level_list[current_level]) 
+unlocked_levels = [0]
 
 camera  = Camera(player)
 follow = Follow(camera, player)
@@ -1162,15 +1542,52 @@ def create_platform_at(level_name, x, y, w=200, h=200):
     platforms.append(p) #add platform to list
     return p
 
+def respawn_player():
+    global player #set all stats to neutral
+    player.playerx = player.spawn_x
+    player.playery = player.spawn_y
+    player.Player_Rect.topleft = player.Sprite_rect_pos()
+    player.hor_velocity = 0 
+    player.vert_velocity = 0 
+    player.health = player.player_maxhp
+    player.hurt_cooldown = player.hurt_cooldown_max
+    player.cancel_grapple()
+
+
+def _manager_respawn():
+    respawn_player()
+
+def _manager_switch_level(idx):
+    global current_level, platforms, player, enemies, goals, camera, follow
+    current_level = idx
+    platforms, player, enemies, goals = load_level(Level_list[current_level])
+    camera = Camera(player)
+    follow = Follow(camera, player)
+    camera.setmethod(follow)
+
+def _manager_get_unlocked():
+    return unlocked_levels
+
+manager = MenuManager(_manager_respawn, _manager_switch_level, _manager_get_unlocked)
+
+
 while not done:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             done = True
+        if manager.is_any_menu_open():# Route to menu manager first if any menu is open
+            if manager.handle_event(event):
+                continue
+
         if event.type == pygame.KEYDOWN and event.key == pygame.K_l:  #Editor toggle
             EDITOR_ENABLED = not EDITOR_ENABLED
             editor_selected = None
         if EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:  #cancel selection (Esc)
             editor_selected = None
+        if not EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            manager.open_pause_menu()
+            continue
+
         if EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_b:  #add platform at mouse position
             world_x_coord, world_y_coord = world_mouse(camera)
             width = 200
@@ -1186,9 +1603,9 @@ while not done:
                     editor_selected = p
                     editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
                     break
-        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-            if editor_selected is not None:
-                sync_platform_to_level(Level_list[current_level], editor_selected)
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1: #if mouse released
+            if editor_selected is not None: #and a platform is selected
+                sync_platform_to_level(Level_list[current_level], editor_selected) #update save file
 
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_1:
@@ -1199,129 +1616,142 @@ while not done:
                 camera.setmethod(border)
             elif event.key == pygame.K_n: #SHORTCUT TO SWITCH TO NEXT LEVEL DELETE LATER
                 current_level = (current_level + 1) % len(Level_list)
+                if current_level not in unlocked_levels:
+                    unlocked_levels.append(current_level)
                 platforms, player, enemies, goals = load_level(Level_list[current_level])
                 camera = Camera(player)
                 follow = Follow(camera, player)
                 camera.setmethod(follow)
 
-    previous_top = player.playery
-    for x in enemies:  
-        x.Roam(player)  
-    keys = pygame.key.get_pressed()
-    player.movement(keys)
-    player.grapple_input(keys, enemies)   
-    player.grapple_update()      
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            if editor_selected is not None:
+                sync_platform_to_level(Level_list[current_level], editor_selected)
+                save_sys.save_data(LEVELS, "levels")
 
 
-    if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:  #if currently held left mouse button change platform coords
-        world_x_coord, world_y_coord = world_mouse(camera)
-        new_x = int(world_x_coord - editor_drag_offset[0])
-        new_y = int(world_y_coord - editor_drag_offset[1])
-        p = editor_selected
-        p.platformleftx = new_x
-        p.platformtop   = new_y
-        p.platformbottom = p.platformtop + p.platformheight
-        p.platformrightx = p.platformleftx + p.platformwidth
-        p.Drawn_Platform_Rect.topleft = (p.platformleftx, p.platformtop)
-        plat_hitbox = pygame.Rect(0, 0, p.platformwidth, p.platformheight)
-        p.Hitbox_Rect = pygame.Rect(p.Drawn_Platform_Rect.x + plat_hitbox.x, p.Drawn_Platform_Rect.y + plat_hitbox.y, plat_hitbox.w, plat_hitbox.h)
+    if not manager.is_any_menu_open(): #if not open continue with world logic
+        previous_top = player.playery
+        for x in enemies:  
+            x.Roam(player)  
+        keys = pygame.key.get_pressed()
+        player.movement(keys)
+        player.grapple_input(keys, enemies)   
+        player.grapple_update()      
 
-    player.playerx += player.hor_velocity
-    player.Player_Rect.topleft = player.Sprite_rect_pos()
-    for p in platforms:
-        player.Platform_Collision_H(p)
-    player.Player_Rect.topleft = player.Sprite_rect_pos()
+        if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:  #if currently held left mouse button change platform coords
+            world_x_coord, world_y_coord = world_mouse(camera)
+            new_x = int(world_x_coord - editor_drag_offset[0])
+            new_y = int(world_y_coord - editor_drag_offset[1])
+            p = editor_selected
+            p.platformleftx = new_x
+            p.platformtop   = new_y
+            p.platformbottom = p.platformtop + p.platformheight
+            p.platformrightx = p.platformleftx + p.platformwidth
+            p.Drawn_Platform_Rect.topleft = (p.platformleftx, p.platformtop)
+            plat_hitbox = pygame.Rect(0, 0, p.platformwidth, p.platformheight)
+            p.Hitbox_Rect = pygame.Rect(p.Drawn_Platform_Rect.x + plat_hitbox.x, p.Drawn_Platform_Rect.y + plat_hitbox.y, plat_hitbox.w, plat_hitbox.h)
 
-    player.playery += player.vert_velocity
-    player.Player_Rect.topleft = player.Sprite_rect_pos()
+        player.playerx += player.hor_velocity
+        player.Player_Rect.topleft = player.Sprite_rect_pos()
+        for p in platforms:
+            player.Platform_Collision_H(p)
+        player.Player_Rect.topleft = player.Sprite_rect_pos()
 
-    landed = False
-    for p in platforms:
-        if player.Platform_Collision_V(p, previous_top):
-            if player.vert_velocity == 0 and player.playery + player.SpriteHeight == p.Hitbox_Rect.top: #if player standing on platform
-                landed = True
+        player.playery += player.vert_velocity
+        player.Player_Rect.topleft = player.Sprite_rect_pos()
+
+        landed = False
+        for p in platforms:
+            if player.Platform_Collision_V(p, previous_top):
+                if player.vert_velocity == 0 and player.playery + player.SpriteHeight == p.Hitbox_Rect.top: #if player standing on platform
+                    landed = True
  
 
-    player.touch_ground = landed
+        player.touch_ground = landed
 
-    for x in goals:
-        if player.Player_Rect.colliderect(x):
-            current_level = (current_level + 1)
-            platforms, player, enemies, goals = load_level(Level_list[current_level])
-            camera = Camera(player)
-            follow = Follow(camera, player)
-            camera.setmethod(follow)
-            break
-    # attacks
-    player.Primary_attack(keys)
-    player.Primarycooldown()
-    
-    hit_something = False
+        for x in goals:
+            if player.Player_Rect.colliderect(x):
+                current_level = (current_level + 1)
+                if current_level >= len(Level_list):
+                    current_level = len(Level_list) - 1
+                if current_level not in unlocked_levels:
+                    unlocked_levels.append(current_level)
+                platforms, player, enemies, goals = load_level(Level_list[current_level])
+                camera = Camera(player)
+                follow = Follow(camera, player)
+                camera.setmethod(follow)
+                break
+        # attacks
+        player.Primary_attack(keys)
+        player.Primarycooldown()
+        
+        hit_something = False
 
-    for p in platforms:
-        if player.Attack_Collision(p): 
-            hit_something = True 
-            break
-
-    if hit_something == False: #ensure only one hit is registered not multiple (e.g. hit two enemies same time or platform and enemies)
-        for x in enemies:
-            if player.Attack_Collision_Enemy(x):
-                hit_something = True  
-                x.health -= player.Primary_damage
-                if x.health <= 0:                 
-                    if player.grapple_target is x:     
-                        player.cancel_grapple()           
-                    enemies.remove(x)                     
+        for p in platforms:
+            if player.Attack_Collision(p): 
+                hit_something = True 
                 break
 
-    if hit_something: 
-        player.attack_cooldown = player.attack_frame  #rewards player by resetting cooldown
-        if player.attack_direction == "right":
-            player.hor_velocity = -player.knockback_speed
-            player.knockback_frames = 10 #horizontal speed on ground is instantly correct unlike air where its gradual need to use knockback frames to negate player input
-        elif player.attack_direction == "left":
-            player.hor_velocity = player.knockback_speed
-            player.knockback_frames = 10
-        elif player.attack_direction == "down":
-            player.vert_velocity = -12
-            player.touch_ground = False
-        elif player.attack_direction == "up":
-            player.vert_velocity = 12
-            player.touch_ground = False
-    
-    for x in enemies:
-        if not x.occupied: #dont check enemies not currently attacking
-            continue
-        if x.attack_direction == "right":
-            atk_rect = x.Enemy_Attack_Right_Rect
-            atk_mask = x.Enemy_Attack_Right_Mask
-        elif x.attack_direction == "left":
-            atk_rect = x.Enemy_Attack_Left_Rect
-            atk_mask = x.Enemy_Attack_Left_Mask
-        elif x.attack_direction == "down":
-            atk_rect = x.Enemy_Attack_Down_Rect
-            atk_mask = x.Enemy_Attack_Down_Mask
-        elif x.attack_direction == "up":
-            atk_rect = x.Enemy_Attack_Up_Rect
-            atk_mask = x.Enemy_Attack_Up_Mask
+        if hit_something == False: #ensure only one hit is registered not multiple (e.g. hit two enemies same time or platform and enemies)
+            for x in enemies:
+                if player.Attack_Collision_Enemy(x):
+                    hit_something = True  
+                    x.health -= player.Primary_damage
+                    if x.health <= 0:                 
+                        if player.grapple_target is x:     
+                            player.cancel_grapple()           
+                        enemies.remove(x)                     
+                    break
 
-        offset = (player.Player_Rect.x - atk_rect.x, player.Player_Rect.y - atk_rect.y) #how far player from enemy attack
-        if atk_mask.overlap(player.Player_Mask, offset):
-            player.take_damage(x.Primary_damage, x.attack_direction)
-            break
+        if hit_something: 
+            player.attack_cooldown = player.attack_frame  #rewards player by resetting cooldown
+            if player.attack_direction == "right":
+                player.hor_velocity = -player.knockback_speed
+                player.knockback_frames = 10 #horizontal speed on ground is instantly correct unlike air where its gradual need to use knockback frames to negate player input
+            elif player.attack_direction == "left":
+                player.hor_velocity = player.knockback_speed
+                player.knockback_frames = 10
+            elif player.attack_direction == "down":
+                player.vert_velocity = -12
+                player.touch_ground = False
+            elif player.attack_direction == "up":
+                player.vert_velocity = 12
+                player.touch_ground = False
+        
+        for x in enemies:
+            if not x.occupied: #dont check enemies not currently attacking
+                continue
+            if x.attack_direction == "right":
+                atk_rect = x.Enemy_Attack_Right_Rect
+                atk_mask = x.Enemy_Attack_Right_Mask
+            elif x.attack_direction == "left":
+                atk_rect = x.Enemy_Attack_Left_Rect
+                atk_mask = x.Enemy_Attack_Left_Mask
+            elif x.attack_direction == "down":
+                atk_rect = x.Enemy_Attack_Down_Rect
+                atk_mask = x.Enemy_Attack_Down_Mask
+            elif x.attack_direction == "up":
+                atk_rect = x.Enemy_Attack_Up_Rect
+                atk_mask = x.Enemy_Attack_Up_Mask
 
-    if landed:                               
-        player.extra_jumps = player.max_extra_jumps
-    
-    if player.health <= 0:
-        player.playerx = player.spawn_x  #respawn point
-        player.playery = player.spawn_y
-        player.Player_Rect.topleft = player.Sprite_rect_pos()
-        player.hor_velocity = 0
-        player.vert_velocity = 0
-        player.health = player.player_maxhp
-        player.hurt_cooldown = player.hurt_cooldown_max  #spawn protection
-        player.cancel_grapple()
+            offset = (player.Player_Rect.x - atk_rect.x, player.Player_Rect.y - atk_rect.y) #how far player from enemy attack
+            if atk_mask.overlap(player.Player_Mask, offset):
+                player.take_damage(x.Primary_damage, x.attack_direction)
+                break
+
+        if landed:                               
+            player.extra_jumps = player.max_extra_jumps
+        
+        if player.health <= 0:
+            player.playerx = player.spawn_x  #respawn point
+            player.playery = player.spawn_y
+            player.Player_Rect.topleft = player.Sprite_rect_pos()
+            player.hor_velocity = 0
+            player.vert_velocity = 0
+            player.health = player.player_maxhp
+            player.hurt_cooldown = player.hurt_cooldown_max  #spawn protection
+            player.cancel_grapple()
+
 
     camera.refresh_center()
     camera.scroll()
@@ -1370,6 +1800,8 @@ while not done:
             r = pygame.Rect(p.Hitbox_Rect.x - camera.offset.x, p.Hitbox_Rect.y - camera.offset.y, p.Hitbox_Rect.w, p.Hitbox_Rect.h)
             pygame.draw.rect(screen, BLUE, r, 2) #Blue on selected platform
             screen.blit(FONT.render(p.level_key, True, WHITE), (r.x, r.y - 20)) #White text displaying platform name
+
+    manager.draw(screen)    # Draw active menu
 
     pygame.display.flip()
     clock.tick(60)
