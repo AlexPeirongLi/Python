@@ -9,6 +9,7 @@ GREEN = (0, 255, 0)
 RED = (255, 0, 0)
 YELLOW = (255, 255, 0)
 BLUE = (0, 255, 255)
+PINK = (255, 105, 180)
 
 Gravity = 0.6
 Terminal_velocity = 12
@@ -123,7 +124,6 @@ LEVELS = {
             "g1": {"x": 1900, "y": 300, "w": 20, "h": 20}
         },
     },
-
     "Level3": {
         "player_spawn": {"x": 150, "y": 340},
         "platforms": {
@@ -133,13 +133,13 @@ LEVELS = {
             "p4": {"x": 100, "y": 100, "w": 10, "h": 500},
         },
         "enemies": {
-            "e1": {"x": 300, "y": 200},
-            "e2": {"x": 400, "y": 200},
+            "e3": {"x": 520, "y": 260, "type": "ranged"}
         },
         "goals": {
             "g1": {"x": 620, "y": 300, "w": 20, "h": 20}
         },
     },
+
 
     "Level4": {
         "player_spawn": {"x": 50, "y": 320},
@@ -182,8 +182,12 @@ def load_level(level_number):
 
     enemies = []
     for key in current_level["enemies"]: 
-        e = current_level["enemies"][key]
-        new_enemy = Melee_Enemy(e["x"], e["y"], platforms)
+        dataset = current_level["enemies"][key] #e.g. spawn coordinates etc
+        type = dataset.get("type")
+        if type == "ranged":
+            new_enemy = Ranged_Enemy(dataset["x"], dataset["y"], platforms)
+        else:
+            new_enemy = Melee_Enemy(dataset["x"], dataset["y"], platforms)
         enemies.append(new_enemy)
     for e in enemies:
         e.Player_Rect.topleft = e.Sprite_rect_pos()
@@ -584,7 +588,11 @@ class Player:
         else:
             return False
         offset = (plat.Drawn_Platform_Rect.x - atk_rect.x, plat.Drawn_Platform_Rect.y - atk_rect.y)
-        return bool(atk_mask.overlap(plat.Platform_Mask, offset))
+        overlap = atk_mask.overlap(plat.Platform_Mask, offset)
+        if overlap:
+            return True
+        else:
+            return False
     
     def take_damage(self, attackdamage, direction):
         if self.hurt_cooldown > 0:
@@ -678,7 +686,11 @@ class Player:
         else:
             return False
         offset = (enemy.Player_Rect.x - atk_rect.x, enemy.Player_Rect.y - atk_rect.y)
-        return bool(atk_mask.overlap(enemy.Player_Mask, offset))
+        overlap = atk_mask.overlap(enemy.Player_Mask, offset)
+        if overlap:
+            return True
+        else:
+            return False
         
     def grapple_input(self, keys, enemies):
         if keys[pygame.K_l] and not self.grapple_held and not self.is_grappling: #if L was already held and then pressed
@@ -883,7 +895,7 @@ class Melee_Enemy(Player):
         dx = playercentre_x - enemycentre_x                                                
         dy = playercentre_y - enemycentre_y
         if (dx*dx + dy*dy) > (self.aggro_radius * self.aggro_radius): #if player outside detection radius dont attack
-            return                                                  
+            return                                                   
         
         horizontal_leniencyforvert = abs(dx) <= 20                            
         if playercentre_y < enemycentre_y and horizontal_leniencyforvert:  #if player above enemy and close enough   
@@ -953,12 +965,10 @@ class Melee_Enemy(Player):
         enemycentre_y = self.playery + self.SpriteHeight * 0.5  
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
         playercentre_y = player.playery + player.SpriteHeight * 0.5
-
         dx = playercentre_x - enemycentre_x   #difference in x
         dy = playercentre_y - enemycentre_y   #difference in y
-        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
+        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius) #TRUE/FALSE
         self.Attack_decide(player)
-
         cur_plat = self._standing_on_platform() 
 
         #RETURN TO CENTRE ONCE CANT JUMP TO NEXT PLATFORM
@@ -1083,12 +1093,15 @@ class Melee_Enemy(Player):
         bar_h = 6                                     
         x = self.playerx - offset.x            
         y = self.playery - 10 - offset.y              
-        hp = max(0, min(self.health, self.player_maxhp)) #makes sure hp within max hp and not below 0
+        hp = self.health
+        if hp > self.player_maxhp:
+            hp = self.player_maxhp
+        if hp < 0:
+            hp = 0
         if self.player_maxhp > 0:
             ratio = hp / self.player_maxhp
         else:
             ratio = 0
-
         pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))                 
         pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))    
 
@@ -1097,6 +1110,210 @@ class Melee_Enemy(Player):
             aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
             pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
         self.draw_Primary(screen, offset) #draws attack
+
+
+class Ranged_Enemy(Melee_Enemy):
+    def __init__(self, x, y, platforms):
+        super().__init__(x, y, platforms)
+        self.patrol_speed = 0.75
+        self.chase_speed  = 1.15
+        self.aggro_radius = 260 
+        self.edge_probe   = 6 #Pixels ahead to check for edges makes ranged enemy feel more "cautious"
+        #LASER PROPERTIES
+        self.laser_state = "idle"  #not aiming
+        self.laser_charge_frames   = int(0.50 * 60) #Telegraph duration
+        self.laser_fire_frames     = int(0.15 * 60)
+        self.laser_cooldown_frames = int(1.20 * 60)
+        self.laser_timer = 0 #frame counter for the above states
+        self.telegraph_width = 4
+        self.laser_width     = 8
+        self.laser_range     = 2000
+        self.Primary_damage  = 15
+
+        self._beam_p1 = None  #laser start world coordinate
+        self._beam_p2 = None  #laser end world coordinate
+
+    def Laser_Collision(self, enemyx, enemyy, ratiox, ratioy, laser_range, player_rect, half_width):
+        if abs(ratiox) >= abs(ratioy) and ratiox != 0:  #when calculating if close to 0 massive number not usable
+            playerx = player_rect.centerx
+            lengthalong = (playerx - enemyx) / ratiox
+            if 0 <= lengthalong <= laser_range:  #check if player is in laser range
+                ycoord = enemyy + ratioy * lengthalong  #find y coordinate of laser at player x coordinate
+                return (player_rect.top - half_width) <= ycoord <= (player_rect.bottom + half_width)
+            return False
+        else:
+            if ratioy == 0:
+                return False
+            playery = player_rect.centery
+            lengthalong = (playery - enemyy) / ratioy
+            if 0 <= lengthalong <= laser_range:
+                xcoord = enemyx + ratiox * lengthalong
+                return (player_rect.left - half_width) <= xcoord <= (player_rect.right + half_width)
+            return False
+
+    def Enemy_Center(self):
+        return (self.playerx + self.SpriteWidth * 0.5, self.playery + self.SpriteHeight * 0.5)
+
+    def Lock_Direction(self, player):
+        enemyx, enemyy = self.Enemy_Center()
+        playercentrex = player.playerx + player.SpriteWidth  * 0.5
+        playercentrey = player.playery + player.SpriteHeight * 0.5
+        distance_difference_x = (playercentrex - enemyx)
+        distance_difference_y = (playercentrey - enemyy)
+        distance_difference_tot = (distance_difference_x ** 2 + distance_difference_y ** 2) ** 0.5
+        if distance_difference_tot == 0:
+            distance_difference_tot = 1.0
+        ratiox = distance_difference_x / distance_difference_tot #unit length
+        ratioy = distance_difference_y / distance_difference_tot
+        self._beam_p1 = (enemyx + ratiox * 12, enemyy + ratioy * 12) #ratiox/y * 12 move 12 pixels in this direction start of laser coords (unit vector x and y)
+        self._beam_p2 = (enemyx + ratiox * self.laser_range, enemyy + ratioy * self.laser_range) #end laser cords
+
+    def Begin_Telegraph(self, player):
+        self.Lock_Direction(player)
+        self.laser_state = "telegraph"
+        self.laser_timer = self.laser_charge_frames #set to max
+        self.hor_velocity = 0 #stop enemy moving before firing
+
+    def Begin_Firing(self):
+        self.laser_state = "firing"
+        self.laser_timer = self.laser_fire_frames
+
+    def Begin_Cooldown(self):
+        self.laser_state = "cooldown"
+        self.laser_timer = self.laser_cooldown_frames
+
+    def Laser_State_Update(self, player):
+        if self.laser_state == "idle":
+            enemyx, enemyy = self.Enemy_Center()
+            playercentrex = player.playerx + player.SpriteWidth  * 0.5
+            playercentrey = player.playery + player.SpriteHeight * 0.5
+            differencex, differencey = (playercentrex - enemyx), (playercentrey - enemyy)
+            if (differencex*differencex + differencey*differencey) ** 0.5 <= self.aggro_radius:  #if in attack radius
+                self.Begin_Telegraph(player)
+
+        if self.laser_timer > 0:
+            self.laser_timer -= 1
+
+        if self.laser_state == "telegraph":
+            if self.laser_timer <= 0:
+                self.Begin_Firing()
+        elif self.laser_state == "firing":
+            ex, ey = self.Enemy_Center()
+            hit = self.Laser_Collision(enemyx=ex,enemyy=ey, ratiox=(self._beam_p2[0] - self._beam_p1[0]) / self.laser_range, ratioy=(self._beam_p2[1] - self._beam_p1[1]) / self.laser_range, laser_range=self.laser_range, player_rect=player.Player_Rect, half_width=self.laser_width * 0.5)
+            if hit:
+                dx = self._beam_p2[0] - self._beam_p1[0]
+                dy = self._beam_p2[1] - self._beam_p1[1]
+                if abs(dx) >= abs(dy):
+                    if dx > 0:
+                        direction = "right"
+                    else:
+                        direction = "left"
+                else:
+                    if dy > 0:
+                        direction = "down"
+                    else:
+                        direction = "up"  
+                player.take_damage(self.Primary_damage, direction) #found most dominant direction to apply knockback
+
+            if self.laser_timer <= 0:
+                self.Begin_Cooldown()
+
+        elif self.laser_state == "cooldown":
+            if self.laser_timer <= 0:
+                self.laser_state = "idle"
+
+    def Roam(self, player):
+        self.Laser_State_Update(player)
+        if self.laser_state in ("telegraph", "firing"):
+            self.Attackcooldown()
+            if not self.touch_ground:
+                self.vert_velocity += Gravity
+                if self.vert_velocity > Terminal_velocity:
+                    self.vert_velocity = Terminal_velocity
+                prev_top = self.playery
+                self.playery += self.vert_velocity
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                for p in self.platforms:
+                    self.Platform_Collision_V(p, prev_top)
+            return
+        enemycentre_x, enemycentre_y = self.Enemy_Center()
+        playercentre_x = player.playerx + player.SpriteWidth * 0.5
+        playercentre_y = player.playery + player.SpriteHeight * 0.5
+        dx, dy = playercentre_x - enemycentre_x, playercentre_y - enemycentre_y
+        in_aggro = (dx*dx + dy*dy) ** 0.5 <= (self.aggro_radius * self.aggro_radius) ** 0.5
+        #PATROL
+        if in_aggro:
+            if dx > 0:
+                self.direction = 1
+            else:
+                self.direction = -1
+            self.hor_velocity = self.chase_speed * self.direction
+        else:
+            self.hor_velocity = self.patrol_speed * self.direction
+        cur_plat = self._standing_on_platform()
+        if cur_plat is not None:
+            if self.direction > 0 and cur_plat.right_edge_rect and self.Player_Rect.colliderect(cur_plat.right_edge_rect): #if collide with yellow rect at side of platform
+                self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth #puts enemy right at edge of platform
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                if in_aggro:
+                    self.hor_velocity = 0 #stay there
+                else: #patrolmode turnback
+                    self.direction = -1
+                    self.hor_velocity = self.patrol_speed * self.direction
+
+            elif self.direction < 0 and cur_plat.left_edge_rect and self.Player_Rect.colliderect(cur_plat.left_edge_rect):
+                self.playerx = cur_plat.left_edge_rect.right
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                if in_aggro:
+                    self.hor_velocity = 0
+                else:
+                    self.direction = 1
+                    self.hor_velocity = self.patrol_speed * self.direction
+
+        self.playerx += self.hor_velocity
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
+        hit_wall = False
+        for p in self.platforms:
+            if self.Platform_Collision_H(p): #if hit wall
+                hit_wall = True
+        if hit_wall:
+            self.direction *= -1
+
+        if not self.touch_ground:
+            self.vert_velocity += Gravity
+            if self.vert_velocity > Terminal_velocity:
+                self.vert_velocity = Terminal_velocity
+        prev_top = self.playery
+        self.playery += self.vert_velocity
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
+
+        landed = False
+        for p in self.platforms:
+            if self.Platform_Collision_V(p, prev_top):
+                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
+                    landed = True
+        self.touch_ground = landed
+        if landed:
+            self.vert_velocity = 0
+        self.Attackcooldown() 
+
+    def draw(self, screen, offset):
+        super().draw(screen, offset)  #enemy base sprite and HP bar
+
+        if self.laser_state in ("telegraph", "firing") and self._beam_p1 is not None:
+            screenwidth, screenheight = pygame.display.get_surface().get_size()
+            overlay = pygame.Surface((screenwidth, screenheight), pygame.SRCALPHA)
+            s1 = (int(self._beam_p1[0] - offset.x), int(self._beam_p1[1] - offset.y)) #world coordinate to screen coordinate of laser start and end
+            s2 = (int(self._beam_p2[0] - offset.x), int(self._beam_p2[1] - offset.y))
+
+            if self.laser_state == "telegraph":
+                alpha = 110  #more transparent
+                vis_width = self.telegraph_width
+            else: #laser shot
+                alpha = 220
+                vis_width = self.laser_width
+            pygame.draw.line(overlay, (PINK[0], PINK[1], PINK[2], alpha), s1, s2, vis_width)
+            screen.blit(overlay, (0, 0))
 
 def nearest_enemy(player, enemies):
     if len(enemies) == 0:
@@ -1110,10 +1327,16 @@ def nearest_enemy(player, enemies):
         enemycentrey = x.playery + x.SpriteHeight * 0.5  
         distancex = enemycentrex - playerx_centre 
         distancey = enemycentrey - playery_centre 
-        totdistance = (distancex**2 + distancey**2)**1/2
-        if closestenemy is None or totdistance < best_totdistance: 
-            closestenemy = x 
-            best_totdistance = totdistance  
+        totdistance = (distancex**2 + distancey**2) ** 0.5
+        should_update = False
+        if closestenemy is None:
+            should_update = True
+        else:
+            if totdistance < best_totdistance:
+                should_update = True
+        if should_update:
+            closestenemy = x
+            best_totdistance = totdistance
     return closestenemy 
 
 class PauseMenu:
@@ -1266,12 +1489,6 @@ class HelpMenu(PauseMenu):
             screen.blit(textf, (panel.x + 24, y))
             y += 36
             index += 1
-
-    def handle_event(self, event):
-        if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
-            self.close()
-            self.manager.open_pause_menu()
-
 
     def handle_event(self, event):
         if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
@@ -1603,10 +1820,6 @@ while not done:
                     editor_selected = p
                     editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
                     break
-        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1: #if mouse released
-            if editor_selected is not None: #and a platform is selected
-                sync_platform_to_level(Level_list[current_level], editor_selected) #update save file
-
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_1:
                 camera.setmethod(follow)
