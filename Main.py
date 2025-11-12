@@ -279,12 +279,8 @@ class Platform:
             Collision_Sprite_Platform = Collision_Sprite_Platform[0] #in case nothing in list dont check 
         else:
             Collision_Sprite_Platform = pygame.Rect(0, 0, self.platformwidth, self.platformheight)
-        self.Hitbox_Rect = pygame.Rect(
-            self.Drawn_Platform_Rect.x + Collision_Sprite_Platform.x, #x coordinates where platoform wants to be drawn + offset
-            self.Drawn_Platform_Rect.y + Collision_Sprite_Platform.y, #offset = (how far inside the sprite the first visible pixel is)
-            Collision_Sprite_Platform.w,
-            Collision_Sprite_Platform.h
-        )
+        self.Hitbox_Rect = pygame.Rect(self.Drawn_Platform_Rect.x + Collision_Sprite_Platform.x, self.Drawn_Platform_Rect.y + Collision_Sprite_Platform.y, Collision_Sprite_Platform.w, Collision_Sprite_Platform.h)
+        #x coordinates where platform wants to be drawn + offset, offset = (how far inside the sprite the first visible pixel is)
 
     def _border_stop_y(self, x, w, platforms): #How tall border should be
         base_top = self.Hitbox_Rect.top
@@ -326,6 +322,27 @@ class Platform:
             #pygame.draw.rect(screen, YELLOW,pygame.Rect(self.right_edge_rect.x - offset.x, self.right_edge_rect.y - offset.y, self.right_edge_rect.w, self.right_edge_rect.h))
         else:
             self.right_edge_rect = None
+
+    def editor_apply_geometry(self, x, y, width, height):
+        width = max(Minimum_Plat_Width, int(width))
+        height = max(Minimum_Plat_Height, int(height))
+        self.platformleftx = int(x)
+        self.platformtop   = int(y)
+        self.platformwidth = width
+        self.platformheight = height
+        self.platformbottom = self.platformtop + self.platformheight
+        self.platformrightx = self.platformleftx + self.platformwidth
+        self.Platform_Sprite = pygame.transform.scale(pygame.image.load("Platform.png").convert_alpha(), (self.platformwidth, self.platformheight))
+        self.Platform_Mask = pygame.mask.from_surface(self.Platform_Sprite)
+        self.Drawn_Platform_Rect = self.Platform_Sprite.get_rect()
+        self.Drawn_Platform_Rect.topleft = self.platformleftx, self.platformtop #update
+        # recompute hitbox like __init__
+        Collision_Sprite_Platform = self.Platform_Mask.get_bounding_rects()
+        if Collision_Sprite_Platform:
+            Collision_Sprite_Platform = Collision_Sprite_Platform[0]
+        else:
+            Collision_Sprite_Platform = pygame.Rect(0, 0, self.platformwidth, self.platformheight)
+        self.Hitbox_Rect = pygame.Rect(self.Drawn_Platform_Rect.x + Collision_Sprite_Platform.x,self.Drawn_Platform_Rect.y + Collision_Sprite_Platform.y,Collision_Sprite_Platform.w,Collision_Sprite_Platform.h)
 
 class Player:
     def __init__(self, playerx, playery, platforms):
@@ -1726,10 +1743,38 @@ crossed = False
 EDITOR_ENABLED = False
 editor_selected = None  #currently selected platform
 editor_drag_offset = (0, 0)  #distance of mouse to topleft of platform (keeps mouse on the part you clicked on platform instead of snapping topleft)
+editor_mode = "move"
+selected_edge = None #store which edge you are going to stretch
+clickleniency = 5     #How close the mouse must be to an edge too select the edge
+Minimum_Plat_Width = 20 #minimum width so not 0/negative
+Minimum_Plat_Height = 20
+
 
 def world_mouse(camera): #position of mouse during camera movement
     mousex, mousey = pygame.mouse.get_pos()
     return mousex + camera.offset.x, mousey + camera.offset.y
+
+def world_center(camera):
+    width, height = pygame.display.get_surface().get_size() #window width/height
+    return camera.offset.x + width// 2, camera.offset.y + height // 2 #world coords
+
+def Select_Edge(platform, mousex, mousey):
+    r = platform.Hitbox_Rect
+    on_left   = abs(mousex - r.left)   <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
+    on_right  = abs(mousex - r.right)  <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
+    on_top    = abs(mousey - r.top)    <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
+    on_bottom = abs(mousey - r.bottom) <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
+
+    if on_left:
+        return "left"
+    if on_right:
+        return "right"
+    if on_top:
+        return "top"
+    if on_bottom:
+        return "bottom"
+    return None
+
 
 def next_platform_key(level_name):
     d = LEVELS[level_name]["platforms"]  #platform names e.g. "p1" 
@@ -1812,14 +1857,36 @@ while not done:
             p = create_platform_at(Level_list[current_level], world_x_coord - width//2, world_y_coord - height//2, width, height)
             editor_selected = p #currentplat selected
             editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
-        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:  #if left mouse button clicked Platform Select
+
+        if EDITOR_ENABLED and event.type == pygame.KEYDOWN and event.key == pygame.K_m: 
+            centrex, centrey = world_center(camera)
+            width = 200
+            height = 200
+            p = create_platform_at(Level_list[current_level], centrex - width//2, centrey - height//2, width, height) #create platform at centre of screen
+            editor_selected = p
+            editor_mode = "move" #change to movemode after inserting
+            editor_drag_offset = (centrex - p.platformleftx, centrey - p.platformtop)
+
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             world_x_coord, world_y_coord = world_mouse(camera)
-            picked = None
+            editor_selected = None #refresh variables
+            editor_mode = "move"
+            selected_edge = None
             for p in platforms:
-                if p.Hitbox_Rect.collidepoint(world_x_coord, world_y_coord): #if mouse in plat hibox
+                edge = Select_Edge(p, world_x_coord, world_y_coord) #check if near edge
+                if edge:
                     editor_selected = p
-                    editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
+                    editor_mode = "resize"
+                    selected_edge = edge
                     break
+            if editor_selected is None: #if not near edge drag
+                for p in platforms:
+                    if p.Hitbox_Rect.collidepoint(world_x_coord, world_y_coord):
+                        editor_selected = p
+                        editor_mode = "move"
+                        editor_drag_offset = (world_x_coord - p.platformleftx, world_y_coord - p.platformtop)
+                        break
+
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_1:
                 camera.setmethod(follow)
@@ -1836,7 +1903,7 @@ while not done:
                 follow = Follow(camera, player)
                 camera.setmethod(follow)
 
-        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+        if EDITOR_ENABLED and event.type == pygame.MOUSEBUTTONUP and event.button == 1: #when mouse released save
             if editor_selected is not None:
                 sync_platform_to_level(Level_list[current_level], editor_selected)
                 save_sys.save_data(LEVELS, "levels")
@@ -1851,18 +1918,37 @@ while not done:
         player.grapple_input(keys, enemies)   
         player.grapple_update()      
 
-        if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:  #if currently held left mouse button change platform coords
-            world_x_coord, world_y_coord = world_mouse(camera)
-            new_x = int(world_x_coord - editor_drag_offset[0])
-            new_y = int(world_y_coord - editor_drag_offset[1])
+        if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:
+            mousex, mousey = world_mouse(camera)
             p = editor_selected
-            p.platformleftx = new_x
-            p.platformtop   = new_y
-            p.platformbottom = p.platformtop + p.platformheight
-            p.platformrightx = p.platformleftx + p.platformwidth
-            p.Drawn_Platform_Rect.topleft = (p.platformleftx, p.platformtop)
-            plat_hitbox = pygame.Rect(0, 0, p.platformwidth, p.platformheight)
-            p.Hitbox_Rect = pygame.Rect(p.Drawn_Platform_Rect.x + plat_hitbox.x, p.Drawn_Platform_Rect.y + plat_hitbox.y, plat_hitbox.w, plat_hitbox.h)
+
+            if editor_mode == "move":
+                new_x = int(mousex - editor_drag_offset[0]) #compute topleft
+                new_y = int(mousey - editor_drag_offset[1])
+                p.editor_apply_geometry(new_x, new_y, p.platformwidth, p.platformheight) #updates sprite/mask/hitbox
+            elif editor_mode == "resize" and selected_edge:
+                x0 = p.platformleftx
+                y0 = p.platformtop
+                w0 = p.platformwidth
+                h0 = p.platformheight
+                right = x0 + w0
+                bottom = y0 + h0
+                if selected_edge == "left":
+                    new_left = min(mousex, right - Minimum_Plat_Width) #find the leftest edge
+                    new_width = right - new_left
+                    p.editor_apply_geometry(int(new_left), y0, int(new_width), h0)
+                elif selected_edge == "right":
+                    new_right = max(mousex, x0 + Minimum_Plat_Width)
+                    new_width = new_right - x0
+                    p.editor_apply_geometry(x0, y0, int(new_width), h0)
+                elif selected_edge == "top":
+                    new_top = min(mousey, bottom - Minimum_Plat_Height)
+                    new_height = bottom - new_top
+                    p.editor_apply_geometry(x0, int(new_top), w0, int(new_height))
+                elif selected_edge == "bottom":
+                    new_bottom = max(mousey, y0 + Minimum_Plat_Height)
+                    new_height = new_bottom - y0
+                    p.editor_apply_geometry(x0, y0, w0, int(new_height))
 
         player.playerx += player.hor_velocity
         player.Player_Rect.topleft = player.Sprite_rect_pos()
