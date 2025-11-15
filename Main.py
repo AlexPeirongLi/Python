@@ -262,8 +262,6 @@ class Platform:
         self.platformtop = platformtop
         self.platformwidth = platformwidth
         self.platformheight = platformheight
-        self.platformbottom = platformtop + platformheight  #don't want to teleport player above platform when walking under it
-        self.platformrightx = platformleftx + platformwidth
         #Platform
         self.Platform_Sprite = pygame.image.load("Platform.png").convert_alpha()
         self.Platform_Sprite = pygame.transform.scale(self.Platform_Sprite, (self.platformwidth, self.platformheight))
@@ -271,7 +269,6 @@ class Platform:
         self.Drawn_Platform_Rect = self.Platform_Sprite.get_rect(topleft=(platformleftx, platformtop)) #Sets intial positon of platform
         #Border
         self.borderwidth = 10
-        self.borderheight = self.platformheight
         self.left_edge_rect = None
         self.right_edge_rect = None
         Collision_Sprite_Platform = self.Platform_Mask.get_bounding_rects()
@@ -403,16 +400,6 @@ class Player:
         self.grapple_max_mult   = 3.0     #multiplier cap
         self.grapple_speed_mult = 1.0     
         self.grapple_target = None  
-        #PLAYER Character Sprite
-        self.SpriteWidth = 50
-        self.SpriteHeight = 50
-        self.Player_Green_Sprite = pygame.image.load("Player_GREEN_Facing_Right.png").convert_alpha()
-        self.Player_Green_Sprite = pygame.transform.scale(self.Player_Green_Sprite, (self.SpriteWidth, self.SpriteHeight))
-        self.Player_Red_Sprite = pygame.image.load("Player_RED_Facing_Right.png").convert_alpha()
-        self.Player_Red_Sprite = pygame.transform.scale(self.Player_Red_Sprite, (self.SpriteWidth, self.SpriteHeight))
-        self.Player_Mask = pygame.mask.from_surface(self.Player_Green_Sprite)
-        self.Player_Rect = self.Player_Green_Sprite.get_rect() #Rectangular dimensions of sprite
-        self.Player_Color = self.Player_Green_Sprite
         #PLAYER Attack Sprite
         self.Player_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
         self.Player_Right_Attack = pygame.transform.scale(self.Player_Right_Attack, (self.Primary_width, self.Primary_height))
@@ -430,12 +417,56 @@ class Player:
         self.Player_Up_Attack = pygame.transform.scale(self.Player_Up_Attack, (self.Primary_height, self.Primary_width))
         self.Attack_Up_Mask = pygame.mask.from_surface(self.Player_Up_Attack)
         self.Attack_Up_Rect = self.Player_Up_Attack.get_rect()
+        #Player Walk
+        self.SpriteWidth = 70
+        self.SpriteHeight = 70
+        self.walk_right = []
+        self.walk_left = []
+        for i in range(8):
+            # Right frames
+            img_r = pygame.image.load("Player_Walk_Right_" + str(i) + ".png")
+            img_r = img_r.convert_alpha()
+            img_r = pygame.transform.scale(img_r, (self.SpriteWidth, self.SpriteHeight))
+            self.walk_right.append(img_r)
+            # Left frames
+            img_l = pygame.image.load("Player_Walk_Left_" + str(i) + ".png")
+            img_l = img_l.convert_alpha()
+            img_l = pygame.transform.scale(img_l, (self.SpriteWidth, self.SpriteHeight))
+            self.walk_left.append(img_l)
+
+        self.idle_right = self.walk_right[0]
+        self.idle_left  = self.walk_left[0]
+        self.walk_index = 0              #index of current animation frame
+        self.walk_anim_counter = 0       #increments until == anim_max to switch sprites (speed of sprite loop)
+        self.walk_anim_max = 7          #number of frames to wait
+        self.Player_Mask = pygame.mask.from_surface(self.idle_right)
+        self.Player_Rect = self.idle_right.get_rect()
+        self.Player_Rect.topleft = self.Sprite_rect_pos()
 
     def Sprite_rect_pos(self):
         return self.playerx, self.playery
 
     def draw(self, screen, offset):
-        screen.blit(self.Player_Color, (self.playerx - offset.x, self.playery - offset.y)) 
+        moving_on_ground = (abs(self.hor_velocity) > 0.1) and self.touch_ground
+
+        if moving_on_ground:
+            self.walk_anim_counter += 1
+            if self.walk_anim_counter >= self.walk_anim_max:
+                self.walk_anim_counter = 0
+                self.walk_index = (self.walk_index + 1) % len(self.walk_right)
+            if self.direction_facing == "right":
+                sprite = self.walk_right[self.walk_index]
+            else:
+                sprite = self.walk_left[self.walk_index]
+        else:
+            self.walk_anim_counter = 0 #if idle or in air keep on first frame
+            self.walk_index = 0
+            if self.direction_facing == "right":
+                sprite = self.idle_right
+            else:
+                sprite = self.idle_left
+        screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
+
         if self.occupied:
             self.draw_Primary(screen, offset)
         if self.is_grappling:
@@ -493,7 +524,7 @@ class Player:
         if keys[pygame.K_s]:
             if self.touch_ground == False and self.vert_velocity_max >= self.vert_velocity:
                 self.vert_velocity += 0.5
-                     
+
         #COYOTE JUMP
         w_down = keys[pygame.K_w]
         pressed_this_frame = (w_down and self.jump_held == False)
@@ -610,7 +641,7 @@ class Player:
             return True
         else:
             return False
-    
+
     def take_damage(self, attackdamage, direction):
         if self.hurt_cooldown > 0:
             return
@@ -777,8 +808,7 @@ class Player:
         self.grapple_extending = False
         self.grapple_pulling = False
         self.grapple_target = None
-
-        
+       
 class Healthbar:
     def __init__(self, x, y, width, height):
         self.x = x
@@ -795,14 +825,30 @@ class Healthbar:
 class Melee_Enemy(Player):
     def __init__(self, x, y, platforms):
         super().__init__(x, y, platforms)
-        #Enemy Spirte
+        # Enemy Sprite Size
         self.SpriteWidth = 50
         self.SpriteHeight = 50
-        self.Enemy_Sprite = pygame.image.load("Enemy.png").convert_alpha()
-        self.Enemy_Sprite = pygame.transform.scale(self.Enemy_Sprite, (self.SpriteWidth, self.SpriteHeight))
-        self.Player_Color = self.Enemy_Sprite
-        self.Player_Mask = pygame.mask.from_surface(self.Enemy_Sprite)
-        self.Player_Rect = self.Enemy_Sprite.get_rect()
+        self.walk_right = []
+        self.walk_left  = []
+        for i in range(4):
+            # right frames
+            img_r = pygame.image.load("Melee_Walk_Right_" + str(i) + ".png")
+            img_r = img_r.convert_alpha()
+            img_r = pygame.transform.scale(img_r, (self.SpriteWidth, self.SpriteHeight))
+            self.walk_right.append(img_r)
+
+            # left frames
+            img_l = pygame.image.load("Melee_Walk_Left_" + str(i) + ".png")
+            img_l = img_l.convert_alpha()
+            img_l = pygame.transform.scale(img_l, (self.SpriteWidth, self.SpriteHeight))
+            self.walk_left.append(img_l)
+        self.idle_right = self.walk_right[0]
+        self.idle_left  = self.walk_left[0]
+        self.Player_Mask = pygame.mask.from_surface(self.idle_right)
+        self.Player_Rect = self.idle_right.get_rect()
+        self.walk_index = 0
+        self.walk_anim_counter = 0
+        self.walk_anim_max = 10
         #Aggro
         self.patrol_speed = 1
         self.direction = 1  # 1 = right, -1 = left
@@ -1033,7 +1079,6 @@ class Melee_Enemy(Player):
             self.touch_ground = landed 
             if landed:
                 self.vert_velocity = 0
-            self.Attackcooldown()
             return
 
         #AGGRO
@@ -1081,9 +1126,12 @@ class Melee_Enemy(Player):
                         self._start_return_to_center(cur_plat)
                 else:
                     self.direction = 1
+        self._apply_gravity_and_ground()
+        self.Attackcooldown()
 
-        #Gravity
-        if self.touch_ground == False: #only if airborne
+
+    def _apply_gravity_and_ground(self):
+        if not self.touch_ground:
             self.vert_velocity += Gravity
             if self.vert_velocity > Terminal_velocity:
                 self.vert_velocity = Terminal_velocity
@@ -1095,38 +1143,68 @@ class Melee_Enemy(Player):
         landed = False
         for p in self.platforms:
             if self.Platform_Collision_V(p, previous_top):
-                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
+                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top: #if vertical vel was stopped by collison and player bottom exactly on platform top
                     landed = True
+
+        feet_y = self.playery + self.SpriteHeight
+        for p in self.platforms:
+            box = p.Hitbox_Rect
+            horizontally_overlap = self.playerx + self.SpriteWidth > box.left and self.playerx < box.right
+            if horizontally_overlap and abs(feet_y - box.top) <= 1: #if distnance betwen feet and plat <=1
+                landed = True
+                break
+
         self.touch_ground = landed
-        if landed:
+        if self.touch_ground:
             self.vert_velocity = 0
-        self.Attackcooldown()  
-
-    def draw(self, screen, offset): 
-        screen.blit(self.Player_Color, (self.playerx - offset.x, self.playery - offset.y))  #Enemy sprite
-
-        #HEALTH BAR
-        bar_w = self.SpriteWidth                
-        bar_h = 6                                     
-        x = self.playerx - offset.x            
-        y = self.playery - 10 - offset.y              
-        hp = self.health
-        if hp > self.player_maxhp:
-            hp = self.player_maxhp
-        if hp < 0:
-            hp = 0
-        if self.player_maxhp > 0:
-            ratio = hp / self.player_maxhp
+        
+    def draw(self, screen, offset):
+        if self.direction > 0:
+            self.direction_facing = "right"
         else:
-            ratio = 0
-        pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))                 
-        pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))    
+            self.direction_facing = "left"
 
-        if self.show_aggro: #draws aggro radius
-            aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x) 
+        moving_on_ground = False
+        if abs(self.hor_velocity) > 0.1 and self.touch_ground == True:
+            moving_on_ground = True
+
+        if moving_on_ground:
+            self.walk_anim_counter += 1
+            if self.walk_anim_counter >= self.walk_anim_max:
+                self.walk_anim_counter = 0
+                self.walk_index = (self.walk_index + 1) % len(self.walk_right)
+
+            if self.direction_facing == "right":
+                sprite = self.walk_right[self.walk_index]
+            else:
+                sprite = self.walk_left[self.walk_index]
+        else:
+            self.walk_anim_counter = 0
+            self.walk_index = 0
+            if self.direction_facing == "right":
+                sprite = self.idle_right
+            else:
+                sprite = self.idle_left
+
+        screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
+
+        bar_w = self.SpriteWidth
+        bar_h = 6
+        x = self.playerx - offset.x
+        y = self.playery - 10 - offset.y
+        hp = max(0, min(self.health, self.player_maxhp))
+        ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0
+        pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))
+        pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))
+
+        # aggro radius
+        if self.show_aggro:
+            aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x)
             aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
             pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
-        self.draw_Primary(screen, offset) #draws attack
+
+        # attack sprite if attacking
+        self.draw_Primary(screen, offset)
 
 
 class Ranged_Enemy(Melee_Enemy):
@@ -1240,79 +1318,92 @@ class Ranged_Enemy(Melee_Enemy):
                 self.laser_state = "idle"
 
     def Roam(self, player):
-        self.Laser_State_Update(player)
-        if self.laser_state in ("telegraph", "firing"):
-            self.Attackcooldown()
-            if not self.touch_ground:
-                self.vert_velocity += Gravity
-                if self.vert_velocity > Terminal_velocity:
-                    self.vert_velocity = Terminal_velocity
-                prev_top = self.playery
-                self.playery += self.vert_velocity
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                for p in self.platforms:
-                    self.Platform_Collision_V(p, prev_top)
-            return
-        enemycentre_x, enemycentre_y = self.Enemy_Center()
-        playercentre_x = player.playerx + player.SpriteWidth * 0.5
+        enemycentre_x = self.playerx + self.SpriteWidth  * 0.5  
+        enemycentre_y = self.playery + self.SpriteHeight * 0.5  
+        playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
         playercentre_y = player.playery + player.SpriteHeight * 0.5
-        dx, dy = playercentre_x - enemycentre_x, playercentre_y - enemycentre_y
-        in_aggro = (dx*dx + dy*dy) ** 0.5 <= (self.aggro_radius * self.aggro_radius) ** 0.5
-        #PATROL
+        dx = playercentre_x - enemycentre_x
+        dy = playercentre_y - enemycentre_y
+        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
+        self.Attack_decide(player)
+        cur_plat = self._standing_on_platform()
+        #Return to centre
+        if self.returning_to_center == True and cur_plat is not None:
+            center_x = float(self.return_target_x)
+            if self.playerx + self.SpriteWidth * 0.5 < center_x: #if on left side of centre move right
+                self.direction = 1
+            else:
+                self.direction = -1
+            self.hor_velocity = self.patrol_speed * self.direction
+
+            self.playerx += self.hor_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            for p in self.platforms: #check for horizontal collision
+                self.Platform_Collision_H(p)
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+
+            if abs((self.playerx + self.SpriteWidth * 0.5) - center_x) <= self.center_tolerance:
+                self.returning_to_center = False #stop returning to centre once there
+                self.stuck_frames = 0
+
+            if abs(self.playerx - self._last_x_for_stuck) < 0.1: #if change in x minimal for multiple frames considered as stuck
+                self.stuck_frames += 1
+                if self.stuck_frames >= self.stuck_frame_limit:
+                    self.returning_to_center = False
+                    self.stuck_frames = 0
+            else:
+                self.stuck_frames = 0
+                self._last_x_for_stuck = self.playerx
+
+            self._apply_gravity_and_ground()
+            self.Attackcooldown()
+            return
+
         if in_aggro:
-            if dx > 0:
+            if playercentre_x > enemycentre_x:
                 self.direction = 1
             else:
                 self.direction = -1
             self.hor_velocity = self.chase_speed * self.direction
         else:
+            if self.direction > 0:
+                self.direction_facing = "right"
+            else:
+                self.direction_facing = "left"
             self.hor_velocity = self.patrol_speed * self.direction
-        cur_plat = self._standing_on_platform()
-        if cur_plat is not None:
-            if self.direction > 0 and cur_plat.right_edge_rect and self.Player_Rect.colliderect(cur_plat.right_edge_rect): #if collide with yellow rect at side of platform
-                self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth #puts enemy right at edge of platform
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                if in_aggro:
-                    self.hor_velocity = 0 #stay there
-                else: #patrolmode turnback
-                    self.direction = -1
-                    self.hor_velocity = self.patrol_speed * self.direction
-
-            elif self.direction < 0 and cur_plat.left_edge_rect and self.Player_Rect.colliderect(cur_plat.left_edge_rect):
-                self.playerx = cur_plat.left_edge_rect.right
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                if in_aggro:
-                    self.hor_velocity = 0
-                else:
-                    self.direction = 1
-                    self.hor_velocity = self.patrol_speed * self.direction
 
         self.playerx += self.hor_velocity
         self.Player_Rect.topleft = self.Sprite_rect_pos()
         hit_wall = False
         for p in self.platforms:
-            if self.Platform_Collision_H(p): #if hit wall
+            if self.Platform_Collision_H(p):
                 hit_wall = True
         if hit_wall:
             self.direction *= -1
 
-        if not self.touch_ground:
-            self.vert_velocity += Gravity
-            if self.vert_velocity > Terminal_velocity:
-                self.vert_velocity = Terminal_velocity
-        prev_top = self.playery
-        self.playery += self.vert_velocity
-        self.Player_Rect.topleft = self.Sprite_rect_pos()
+        if cur_plat is not None: #if we know which platform enemy is on
+            if self.direction > 0 and cur_plat.right_edge_rect != None and self.Player_Rect.colliderect(cur_plat.right_edge_rect): #if collide with right edge of platform
+                self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
+                if in_aggro and player_to_right and self.touch_ground: #if enemy is on the right edge of platform and player further right test jump
+                    if self._try_gap_jump(+1, cur_plat) == False:
+                        self._start_return_to_center(cur_plat)
+                else:
+                    self.direction = -1
 
-        landed = False
-        for p in self.platforms:
-            if self.Platform_Collision_V(p, prev_top):
-                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
-                    landed = True
-        self.touch_ground = landed
-        if landed:
-            self.vert_velocity = 0
-        self.Attackcooldown() 
+            if self.direction < 0 and cur_plat.left_edge_rect and self.Player_Rect.colliderect(cur_plat.left_edge_rect):
+                self.playerx = cur_plat.left_edge_rect.right
+                self.Player_Rect.topleft = self.Sprite_rect_pos()
+                player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
+                if in_aggro and player_to_left and self.touch_ground:
+                    if self._try_gap_jump(-1, cur_plat) == False: #dont jump if cant
+                        self._start_return_to_center(cur_plat)
+                else:
+                    self.direction = 1
+
+        self._apply_gravity_and_ground()
+        self.Attackcooldown()
 
     def draw(self, screen, offset):
         super().draw(screen, offset)  #enemy base sprite and HP bar
@@ -1764,7 +1855,6 @@ def Select_Edge(platform, mousex, mousey):
     on_right  = abs(mousex - r.right)  <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
     on_top    = abs(mousey - r.top)    <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
     on_bottom = abs(mousey - r.bottom) <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
-
     if on_left:
         return "left"
     if on_right:
@@ -1921,7 +2011,6 @@ while not done:
         if EDITOR_ENABLED and editor_selected is not None and pygame.mouse.get_pressed()[0]:
             mousex, mousey = world_mouse(camera)
             p = editor_selected
-
             if editor_mode == "move":
                 new_x = int(mousex - editor_drag_offset[0]) #compute topleft
                 new_y = int(mousey - editor_drag_offset[1])
@@ -1955,18 +2044,24 @@ while not done:
         for p in platforms:
             player.Platform_Collision_H(p)
         player.Player_Rect.topleft = player.Sprite_rect_pos()
-
         player.playery += player.vert_velocity
-        player.Player_Rect.topleft = player.Sprite_rect_pos()
+        player.Player_Rect.topleft = player.Sprite_rect_pos() 
+        for p in platforms:
+            player.Platform_Collision_V(p, previous_top)
 
         landed = False
+        feet_y = player.playery + player.SpriteHeight
         for p in platforms:
-            if player.Platform_Collision_V(p, previous_top):
-                if player.vert_velocity == 0 and player.playery + player.SpriteHeight == p.Hitbox_Rect.top: #if player standing on platform
-                    landed = True
- 
+            box = p.Hitbox_Rect
+            horizontally_over = player.playerx + player.SpriteWidth > box.left and player.playerx < box.right
+            if horizontally_over and abs(feet_y - box.top) <= 1:
+                landed = True
+                break
 
         player.touch_ground = landed
+        if landed:
+            player.vert_velocity = 0
+
 
         for x in goals:
             if player.Player_Rect.colliderect(x):
@@ -2050,7 +2145,6 @@ while not done:
             player.health = player.player_maxhp
             player.hurt_cooldown = player.hurt_cooldown_max  #spawn protection
             player.cancel_grapple()
-
 
     camera.refresh_center()
     camera.scroll()
