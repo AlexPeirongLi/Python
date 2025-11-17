@@ -165,6 +165,89 @@ save_sys = SaveLoadSystem(".pkl", "saves") #Load save file from folder "saves"
 if save_sys.check_for_file("levels"): #if there is a save replaces level dictionary with one saved
     LEVELS = save_sys.load_data("levels")
 
+#ALL HELPERS
+def white_mask(img):
+    return pygame.mask.from_threshold(img,(255, 255, 255, 255),(1, 1, 1, 255)) #if color is in the range (255, 255, 255, 255) +- (1, 1, 1, 255) it becomes a mask for attack collision
+
+def world_mouse(camera): #position of mouse during camera movement
+    mousex, mousey = pygame.mouse.get_pos()
+    return mousex + camera.offset.x, mousey + camera.offset.y
+
+def world_center(camera):
+    width, height = pygame.display.get_surface().get_size() #window width/height
+    return camera.offset.x + width// 2, camera.offset.y + height // 2 #world coords
+
+def Select_Edge(platform, mousex, mousey):
+    r = platform.Hitbox_Rect
+    on_left   = abs(mousex - r.left)   <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
+    on_right  = abs(mousex - r.right)  <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
+    on_top    = abs(mousey - r.top)    <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
+    on_bottom = abs(mousey - r.bottom) <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
+    if on_left:
+        return "left"
+    if on_right:
+        return "right"
+    if on_top:
+        return "top"
+    if on_bottom:
+        return "bottom"
+    return None
+
+
+def next_platform_key(level_name):
+    d = LEVELS[level_name]["platforms"]  #platform names e.g. "p1" 
+    n = 1
+    found = False
+
+    while found == False:  
+        found = True
+        for key in d.keys():
+            if key == "p" + str(n):
+                found = False
+                n += 1
+                break
+    return "p" + str(n)
+
+def sync_platform_to_level(level_name, plat): #write new plat into levels
+    LEVELS[level_name]["platforms"][plat.level_key]["x"] = plat.platformleftx
+    LEVELS[level_name]["platforms"][plat.level_key]["y"] = plat.platformtop
+    LEVELS[level_name]["platforms"][plat.level_key]["w"] = plat.platformwidth
+    LEVELS[level_name]["platforms"][plat.level_key]["h"] = plat.platformheight
+
+def create_platform_at(level_name, x, y, w=200, h=200):
+    key = next_platform_key(level_name)
+    LEVELS[level_name]["platforms"][key] = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+    p = Platform(int(x), int(y), int(w), int(h))
+    p.level_key = key
+    platforms.append(p) #add platform to list
+    return p
+
+def respawn_player():
+    global player #set all stats to neutral
+    player.playerx = player.spawn_x
+    player.playery = player.spawn_y
+    player.Player_Rect.topleft = player.Sprite_rect_pos()
+    player.hor_velocity = 0 
+    player.vert_velocity = 0 
+    player.health = player.player_maxhp
+    player.hurt_cooldown = player.hurt_cooldown_max
+    player.cancel_grapple()
+
+
+def _manager_respawn():
+    respawn_player()
+
+def _manager_switch_level(idx):
+    global current_level, platforms, player, enemies, goals, camera, follow
+    current_level = idx
+    platforms, player, enemies, goals = load_level(Level_list[current_level])
+    camera = Camera(player)
+    follow = Follow(camera, player)
+    camera.setmethod(follow)
+
+def _manager_get_unlocked():
+    return unlocked_levels
+
 def load_level(level_number):
     current_level = LEVELS[level_number]
     platforms = []
@@ -347,7 +430,6 @@ class Player:
         self.playery = playery
         self.player_height = 50
         self.player_width = 10
-
         self.player_maxhp = 100
         self.health = 100
         self.hurt_cooldown = 0       #frames of invulnerability after being hit so no unfair/unreactable interactions
@@ -358,6 +440,7 @@ class Player:
         self.vert_velocity = 0
         self.vert_velocity_max = 10
         self.platforms = platforms
+        self.curr_plat = None
         self.touch_ground = True
         self.direction_facing = "right"
         self.aim_direction = "right"
@@ -377,13 +460,17 @@ class Player:
         #ATTACKS
         self.occupied = False #if currently attacking cant attack again
         self.attack_cooldown = 0   # start ready
-        self.attack_duration = 10
         self.attack_direction = "right" #locks attack direction
         self.Primary_width = 100
         self.Primary_height = 30
         self.Primary_damage = 20
         self.knockback_frames = 0                 
         self.knockback_speed = 7.5 
+        self.attack_index = 0
+        self.attack_anim_counter = 0
+        self.attack_anim_max = 3   #frames per image for right/left
+        self.attack_up_anim_max = 3
+        self.attack_down_anim_max = 3
         #GRAPPLER
         self.is_grappling = False         #Is grapple active                      
         self.grapple_extending = False    #Rope flying to enemy 
@@ -400,23 +487,6 @@ class Player:
         self.grapple_max_mult   = 3.0     #multiplier cap
         self.grapple_speed_mult = 1.0     
         self.grapple_target = None  
-        #PLAYER Attack Sprite
-        self.Player_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
-        self.Player_Right_Attack = pygame.transform.scale(self.Player_Right_Attack, (self.Primary_width, self.Primary_height))
-        self.Attack_Right_Mask = pygame.mask.from_surface(self.Player_Right_Attack)
-        self.Attack_Right_Rect = self.Player_Right_Attack.get_rect()
-        self.Player_Left_Attack = pygame.image.load("Attack_Left.png").convert_alpha()
-        self.Player_Left_Attack = pygame.transform.scale(self.Player_Left_Attack, (self.Primary_width, self.Primary_height))
-        self.Attack_Left_Mask = pygame.mask.from_surface(self.Player_Left_Attack)
-        self.Attack_Left_Rect = self.Player_Left_Attack.get_rect()
-        self.Player_Down_Attack = pygame.image.load("Attack_Down.png").convert_alpha()
-        self.Player_Down_Attack = pygame.transform.scale(self.Player_Down_Attack, (self.Primary_height, self.Primary_width))
-        self.Attack_Down_Mask = pygame.mask.from_surface(self.Player_Down_Attack)
-        self.Attack_Down_Rect = self.Player_Down_Attack.get_rect()
-        self.Player_Up_Attack = pygame.image.load("Attack_Up.png").convert_alpha()
-        self.Player_Up_Attack = pygame.transform.scale(self.Player_Up_Attack, (self.Primary_height, self.Primary_width))
-        self.Attack_Up_Mask = pygame.mask.from_surface(self.Player_Up_Attack)
-        self.Attack_Up_Rect = self.Player_Up_Attack.get_rect()
         #Player Walk
         self.SpriteWidth = 70
         self.SpriteHeight = 70
@@ -433,6 +503,108 @@ class Player:
             img_l = img_l.convert_alpha()
             img_l = pygame.transform.scale(img_l, (self.SpriteWidth, self.SpriteHeight))
             self.walk_left.append(img_l)
+        #ATTACK Sprites
+        self.attack_right_frames = []
+        self.attack_right_masks  = []
+        attack_sizes_right = [
+            (55, 70),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+        ]
+        for i in range(6):
+            img = pygame.image.load("Player_Attack_Right_" + str(i) + ".png").convert_alpha()
+            w, h = attack_sizes_right[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_right_frames.append(img)
+            self.attack_right_masks.append(white_mask(img))
+
+        self.attack_left_frames = []
+        self.attack_left_masks  = []
+        attack_sizes_left = [
+            (55, 70),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+            (175, 110),
+        ]
+        for i in range(6):
+            img = pygame.image.load(f"Player_Attack_Left_{i}.png").convert_alpha()
+            w, h = attack_sizes_left[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_left_frames.append(img)
+            self.attack_left_masks.append(white_mask(img))
+
+        self.attack_up_right_frames = []
+        self.attack_up_right_masks  = []
+        attack_sizes_up_right = [
+            (150, 152),
+            (150, 152),
+            (150, 152),
+            (150, 152),
+        ]
+        for i in range(4):
+            img = pygame.image.load("Attack_Up_Right_" + str(i) + ".png").convert_alpha()
+            w, h = attack_sizes_up_right[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_up_right_frames.append(img)
+            self.attack_up_right_masks.append(white_mask(img))
+
+        self.attack_up_left_frames = []
+        self.attack_up_left_masks  = []
+        attack_sizes_up_left = [
+            (150, 152),
+            (150, 152),
+            (150, 152),
+            (150, 152),
+        ]
+        for i in range(4):
+            img = pygame.image.load("Attack_Up_Left_" + str(i) + ".png").convert_alpha()
+            w, h = attack_sizes_up_left[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_up_left_frames.append(img)
+            self.attack_up_left_masks.append(white_mask(img))
+        
+        self.attack_down_right_frames = []
+        self.attack_down_right_masks  = []
+        attack_sizes_right_down = [
+            (120, 147),
+            (126, 188),
+            (126, 188),
+            (130, 152),
+        ]
+        for i in range(4):
+            img = pygame.image.load("Attack_Down_Right_" + str(i) + ".png").convert_alpha()
+            w, h = attack_sizes_right_down[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_down_right_frames.append(img)
+            self.attack_down_right_masks.append(white_mask(img))
+
+        self.attack_down_left_frames  = []
+        self.attack_down_left_masks   = []
+        attack_sizes_left_down = [
+            (160, 147),
+            (155, 190),
+            (155, 190),
+            (220, 145),
+        ]
+        for i in range(4):
+            img = pygame.image.load("Attack_Down_Left_" + str(i) + ".png").convert_alpha()
+            w, h = attack_sizes_left_down[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.attack_down_left_frames.append(img)
+            self.attack_down_left_masks.append(white_mask(img))
+
+        #Attack Length
+        self.num_attack_frames = len(self.attack_right_frames)
+
+        #intialise as not set before first attack thrown and used in previous functions
+        self.current_attack_rect = pygame.Rect(0, 0, 0, 0)
+        self.current_attack_mask = None
+
 
         self.idle_right = self.walk_right[0]
         self.idle_left  = self.walk_left[0]
@@ -448,7 +620,6 @@ class Player:
 
     def draw(self, screen, offset):
         moving_on_ground = (abs(self.hor_velocity) > 0.1) and self.touch_ground
-
         if moving_on_ground:
             self.walk_anim_counter += 1
             if self.walk_anim_counter >= self.walk_anim_max:
@@ -465,15 +636,17 @@ class Player:
                 sprite = self.idle_right
             else:
                 sprite = self.idle_left
-        screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
+        if not self.occupied: #if not attacking draw walking animation
+            screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
 
         if self.occupied:
             self.draw_Primary(screen, offset)
+        
         if self.is_grappling:
             playercentre_x = int(self.playerx + self.SpriteWidth * 0.5 - offset.x)
             playercentre_y = int(self.playery + self.SpriteHeight * 0.5 - offset.y)
-            grapplex  = int(self.grapple_tip.x - offset.x)
-            grappley  = int(self.grapple_tip.y - offset.y)
+            grapplex = int(self.grapple_tip.x - offset.x)
+            grappley = int(self.grapple_tip.y - offset.y)
             pygame.draw.line(screen, WHITE, (playercentre_x, playercentre_y), (grapplex, grappley), 2)
 
     def movement(self, keys):
@@ -497,9 +670,7 @@ class Player:
         if self.grapple_pulling:                      #If grapple has been attatched, player speed ignored so grapple constant speed    
             self.hor_velocity = 0                           
             self.vert_velocity = 0                    
-            return                        
-                            
-
+            return                                       
 
         if self.knockback_frames > 0:                   
             self.knockback_frames -= 1       # ignore A/D and W/S during knockback         
@@ -576,11 +747,32 @@ class Player:
                 self.hor_velocity = 0
     
     def Primary_attack(self, keys):
-        if keys[pygame.K_k] and self.occupied == False and self.attack_cooldown == 0:
+        if keys[pygame.K_k] and not self.occupied and self.attack_cooldown == 0:
             self.occupied = True
-            self.attack_frame = self.attack_duration  
-            self.attack_cooldown = 30
             self.attack_direction = self.aim_direction
+            if self.attack_direction in ("left", "right"):
+                frames = len(self.attack_right_frames) #number of pictures in animation loop
+                self.attack_frame = frames * self.attack_anim_max #numb frames stayed on each picture * numb of pictures
+            elif self.attack_direction == "up":
+                if self.direction_facing == "right":
+                    frames = len(self.attack_up_right_frames)
+                else:
+                    frames = len(self.attack_up_left_frames)
+                self.attack_frame = frames * self.attack_up_anim_max
+            elif self.attack_direction == "down":
+                if self.direction_facing == "right":
+                    frames = len(self.attack_down_right_frames)
+                else:
+                    frames = len(self.attack_down_left_frames)
+                self.attack_frame = frames * self.attack_down_anim_max
+            else:
+                frames = len(self.attack_right_frames)
+                self.attack_frame = frames * self.attack_anim_max
+
+            self.attack_index = 0
+            self.attack_anim_counter = 0
+            self.attack_cooldown = 30
+
 
     def Primarycooldown(self):
         if self.attack_cooldown > 0:
@@ -591,56 +783,112 @@ class Player:
             self.hurt_cooldown -= 1
         if self.occupied and self.attack_frame == 0:
             self.occupied = False
+            self.attack_index = 0     #reset animation frame
+            self.attack_anim_counter = 0
 
     def draw_Primary(self, screen, offset):
-        if self.attack_direction == "right":
-            attackcordx = self.playerx + self.SpriteWidth
-            attackcordy = self.playery + (self.SpriteHeight // 4)
-            screen.blit(self.Player_Right_Attack, (attackcordx - offset.x, attackcordy - offset.y))
-            self.Attack_Right_Rect.x = attackcordx
-            self.Attack_Right_Rect.y = attackcordy
-        elif self.attack_direction == "left":
-            attackcordx = self.playerx - self.Primary_width
-            attackcordy = self.playery + (self.SpriteHeight // 4)
-            screen.blit(self.Player_Left_Attack, (attackcordx - offset.x, attackcordy - offset.y))
-            self.Attack_Left_Rect.x = attackcordx
-            self.Attack_Left_Rect.y = attackcordy
-        elif self.attack_direction == "down":
-            attackcordx = self.playerx + self.SpriteWidth / 4 - 0.5
-            attackcordy = self.playery + self.SpriteHeight
-            screen.blit(self.Player_Down_Attack, (attackcordx - offset.x, attackcordy - offset.y))
-            self.Attack_Down_Rect.x = attackcordx
-            self.Attack_Down_Rect.y = attackcordy
-        elif self.attack_direction == "up":
-            attackcordx = self.playerx + 12
-            attackcordy = self.playery - self.SpriteHeight * 2 - 2
-            screen.blit(self.Player_Up_Attack, (attackcordx - offset.x, attackcordy - offset.y))
-            self.Attack_Up_Rect.x = attackcordx
-            self.Attack_Up_Rect.y = attackcordy            
+        if not self.occupied:
+            return
 
-    def Attack_Collision(self,plat):
-        if self.occupied == False:  #currently attacking?
-            return False
-        if self.attack_direction == "right":
-            atk_rect = self.Attack_Right_Rect
-            atk_mask = self.Attack_Right_Mask
-        elif self.attack_direction == "left":
-            atk_rect = self.Attack_Left_Rect
-            atk_mask = self.Attack_Left_Mask
-        elif self.attack_direction == "down":
-            atk_rect = self.Attack_Down_Rect
-            atk_mask = self.Attack_Down_Mask
+        # choose animation speed based on direction
+        if self.attack_direction in ("left", "right"):  # split in case need to change later
+            speed = self.attack_anim_max
         elif self.attack_direction == "up":
-            atk_rect = self.Attack_Up_Rect
-            atk_mask = self.Attack_Up_Mask
+            speed = self.attack_up_anim_max
+        elif self.attack_direction == "down":
+            speed = self.attack_down_anim_max
         else:
-            return False
-        offset = (plat.Drawn_Platform_Rect.x - atk_rect.x, plat.Drawn_Platform_Rect.y - atk_rect.y)
-        overlap = atk_mask.overlap(plat.Platform_Mask, offset)
-        if overlap:
-            return True
+            speed = None
+
+        list_len = None
+        if self.attack_direction in ("left", "right"):
+            list_len = len(self.attack_right_frames)  # numb frames
+        elif self.attack_direction == "up":
+            if self.direction_facing == "right":  # up attack but also facing right
+                list_len = len(self.attack_up_right_frames)
+            else:
+                list_len = len(self.attack_up_left_frames)
+        elif self.attack_direction == "down":
+            if self.direction_facing == "right":
+                list_len = len(self.attack_down_right_frames)
+            else:
+                list_len = len(self.attack_down_left_frames)
+
+        if speed != None and list_len != None and list_len != 0:
+            self.attack_anim_counter += 1
+            if self.attack_anim_counter >= speed:  # speed = number of frames until picture is switched in animation
+                self.attack_anim_counter = 0  # switched so reset
+                self.attack_index = (self.attack_index + 1) % list_len
+
+        centrex = self.playerx + self.SpriteWidth // 2
+        centrey = self.playery + self.SpriteHeight // 2
+
+        # CHOOSE sprite + set
+        if self.attack_direction == "right":
+            idx  = self.attack_index % len(self.attack_right_frames)
+            img  = self.attack_right_frames[idx]
+            mask = self.attack_right_masks[idx]
+
+        elif self.attack_direction == "left":
+            idx  = self.attack_index % len(self.attack_left_frames)
+            img  = self.attack_left_frames[idx]
+            mask = self.attack_left_masks[idx]
+
+        elif self.attack_direction == "down":
+            if self.direction_facing == "right":
+                idx  = self.attack_index % len(self.attack_down_right_frames)
+                img  = self.attack_down_right_frames[idx]
+                mask = self.attack_down_right_masks[idx]
+            else:
+                idx  = self.attack_index % len(self.attack_down_left_frames)
+                img  = self.attack_down_left_frames[idx]
+                mask = self.attack_down_left_masks[idx]
+
+        elif self.attack_direction == "up":
+            if self.direction_facing == "right":
+                idx  = self.attack_index % len(self.attack_up_right_frames)
+                img  = self.attack_up_right_frames[idx]
+                mask = self.attack_up_right_masks[idx]
+            else:
+                idx  = self.attack_index % len(self.attack_up_left_frames)
+                img  = self.attack_up_left_frames[idx]
+                mask = self.attack_up_left_masks[idx]
         else:
+            return
+
+        # POSITION
+        if self.attack_direction == "right":
+            attackx = centrex - 70
+            attacky = centrey - img.get_height() // 2
+
+        elif self.attack_direction == "left":
+            attackx = centrex - img.get_width() + 70
+            attacky = centrey - img.get_height() // 2
+
+        elif self.attack_direction == "up":
+            attackx = centrex - img.get_width() // 2
+            attacky = centrey - img.get_height() + 40
+
+        elif self.attack_direction == "down":
+            attackx = centrex - img.get_width() // 2
+            attacky = centrey - 50
+
+        # draw and update rect/mask for collisions
+        screen.blit(img, (attackx - offset.x, attacky - offset.y))
+        self.current_attack_rect = img.get_rect()
+        self.current_attack_rect.x = attackx
+        self.current_attack_rect.y = attacky
+        self.current_attack_mask = mask
+
+
+
+
+    def Attack_Collision_Platform(self, plat):
+        if (not self.occupied) or (self.current_attack_mask is None):
             return False
+        offset = (plat.Drawn_Platform_Rect.x - self.current_attack_rect.x, plat.Drawn_Platform_Rect.y - self.current_attack_rect.y) #how far platform from attack
+        overlap = self.current_attack_mask.overlap(plat.Platform_Mask, offset) #if atk mask placed distance of overlap away from player do they overlap
+        return bool(overlap)
 
     def take_damage(self, attackdamage, direction):
         if self.hurt_cooldown > 0:
@@ -717,28 +965,12 @@ class Player:
         return False
 
     def Attack_Collision_Enemy(self, enemy):
-        if self.occupied == False:
+        if (not self.occupied) or (self.current_attack_mask is None):
             return False
-        if self.attack_direction == "right":
-            atk_rect = self.Attack_Right_Rect
-            atk_mask = self.Attack_Right_Mask
-        elif self.attack_direction == "left":
-            atk_rect = self.Attack_Left_Rect
-            atk_mask = self.Attack_Left_Mask
-        elif self.attack_direction == "down":
-            atk_rect = self.Attack_Down_Rect
-            atk_mask = self.Attack_Down_Mask
-        elif self.attack_direction == "up":
-            atk_rect = self.Attack_Up_Rect
-            atk_mask = self.Attack_Up_Mask
-        else:
-            return False
-        offset = (enemy.Player_Rect.x - atk_rect.x, enemy.Player_Rect.y - atk_rect.y)
-        overlap = atk_mask.overlap(enemy.Player_Mask, offset)
-        if overlap:
-            return True
-        else:
-            return False
+
+        offset = (enemy.Player_Rect.x - self.current_attack_rect.x, enemy.Player_Rect.y - self.current_attack_rect.y)
+        overlap = self.current_attack_mask.overlap(enemy.Player_Mask, offset)
+        return bool(overlap)
         
     def grapple_input(self, keys, enemies):
         if keys[pygame.K_l] and not self.grapple_held and not self.is_grappling: #if L was already held and then pressed
@@ -808,7 +1040,7 @@ class Player:
         self.grapple_extending = False
         self.grapple_pulling = False
         self.grapple_target = None
-       
+
 class Healthbar:
     def __init__(self, x, y, width, height):
         self.x = x
@@ -1152,6 +1384,7 @@ class Melee_Enemy(Player):
             horizontally_overlap = self.playerx + self.SpriteWidth > box.left and self.playerx < box.right
             if horizontally_overlap and abs(feet_y - box.top) <= 1: #if distnance betwen feet and plat <=1
                 landed = True
+                self.curr_plat = p
                 break
 
         self.touch_ground = landed
@@ -1555,7 +1788,7 @@ class PauseMenu:
         screen.blit(label3, (btn_rs.x + (btn_rs.w - width3)//2,btn_rs.y + (btn_rs.h - height3)//2))
 
 
-    def handle_event(self, event): #change name
+    def handle_event(self, event): #handles interaction with menus
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE: #close menu if escape
             self.close()
             return True
@@ -1773,11 +2006,6 @@ class MenuManager:
         self.active_menu = self.restart_menu
         self.restart_menu.open()
 
-    def close_active(self):
-        if self.active_menu:
-            self.active_menu.close()
-            self.active_menu = None
-
     def is_any_menu_open(self):
         if self.active_menu is None:
             return False
@@ -1840,88 +2068,7 @@ clickleniency = 5     #How close the mouse must be to an edge too select the edg
 Minimum_Plat_Width = 20 #minimum width so not 0/negative
 Minimum_Plat_Height = 20
 
-
-def world_mouse(camera): #position of mouse during camera movement
-    mousex, mousey = pygame.mouse.get_pos()
-    return mousex + camera.offset.x, mousey + camera.offset.y
-
-def world_center(camera):
-    width, height = pygame.display.get_surface().get_size() #window width/height
-    return camera.offset.x + width// 2, camera.offset.y + height // 2 #world coords
-
-def Select_Edge(platform, mousex, mousey):
-    r = platform.Hitbox_Rect
-    on_left   = abs(mousex - r.left)   <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
-    on_right  = abs(mousex - r.right)  <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
-    on_top    = abs(mousey - r.top)    <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
-    on_bottom = abs(mousey - r.bottom) <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
-    if on_left:
-        return "left"
-    if on_right:
-        return "right"
-    if on_top:
-        return "top"
-    if on_bottom:
-        return "bottom"
-    return None
-
-
-def next_platform_key(level_name):
-    d = LEVELS[level_name]["platforms"]  #platform names e.g. "p1" 
-    n = 1
-    found = False
-
-    while found == False:  
-        found = True
-        for key in d.keys():
-            if key == "p" + str(n):
-                found = False
-                n += 1
-                break
-    return "p" + str(n)
-
-def sync_platform_to_level(level_name, plat): #write new plat into levels
-    LEVELS[level_name]["platforms"][plat.level_key]["x"] = plat.platformleftx
-    LEVELS[level_name]["platforms"][plat.level_key]["y"] = plat.platformtop
-    LEVELS[level_name]["platforms"][plat.level_key]["w"] = plat.platformwidth
-    LEVELS[level_name]["platforms"][plat.level_key]["h"] = plat.platformheight
-
-def create_platform_at(level_name, x, y, w=200, h=200):
-    key = next_platform_key(level_name)
-    LEVELS[level_name]["platforms"][key] = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
-    p = Platform(int(x), int(y), int(w), int(h))
-    p.level_key = key
-    platforms.append(p) #add platform to list
-    return p
-
-def respawn_player():
-    global player #set all stats to neutral
-    player.playerx = player.spawn_x
-    player.playery = player.spawn_y
-    player.Player_Rect.topleft = player.Sprite_rect_pos()
-    player.hor_velocity = 0 
-    player.vert_velocity = 0 
-    player.health = player.player_maxhp
-    player.hurt_cooldown = player.hurt_cooldown_max
-    player.cancel_grapple()
-
-
-def _manager_respawn():
-    respawn_player()
-
-def _manager_switch_level(idx):
-    global current_level, platforms, player, enemies, goals, camera, follow
-    current_level = idx
-    platforms, player, enemies, goals = load_level(Level_list[current_level])
-    camera = Camera(player)
-    follow = Follow(camera, player)
-    camera.setmethod(follow)
-
-def _manager_get_unlocked():
-    return unlocked_levels
-
 manager = MenuManager(_manager_respawn, _manager_switch_level, _manager_get_unlocked)
-
 
 while not done:
     for event in pygame.event.get():
@@ -2050,12 +2197,14 @@ while not done:
             player.Platform_Collision_V(p, previous_top)
 
         landed = False
+        player.curr_plat = None   #reset each frame
         feet_y = player.playery + player.SpriteHeight
         for p in platforms:
             box = p.Hitbox_Rect
             horizontally_over = player.playerx + player.SpriteWidth > box.left and player.playerx < box.right
             if horizontally_over and abs(feet_y - box.top) <= 1:
                 landed = True
+                player.curr_plat = p   #remember which platform
                 break
 
         player.touch_ground = landed
@@ -2082,8 +2231,10 @@ while not done:
         hit_something = False
 
         for p in platforms:
-            if player.Attack_Collision(p): 
-                hit_something = True 
+            if (player.attack_direction == "left" or player.attack_direction == "right") and p == player.curr_plat: # Ignore the platform the player is standing on for horizontal attacks
+                continue #dont check for this iteration of loop
+            if player.Attack_Collision_Platform(p):
+                hit_something = True
                 break
 
         if hit_something == False: #ensure only one hit is registered not multiple (e.g. hit two enemies same time or platform and enemies)
