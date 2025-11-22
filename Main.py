@@ -14,6 +14,10 @@ PINK = (255, 105, 180)
 Gravity = 0.6
 Terminal_velocity = 12
 Jump_velocity = -10
+Simulation_Width  = 70   #width of simulated enemy for jump simulation
+Simulation_Height = 70
+Simulation_HorSpeed  = 3.0  #horizontal speed
+Simulation_MaxFrames = 200 #frames to run the sim for
 
 pygame.init()
 vec = pygame.math.Vector2 #for camera allows maths operations with vectors
@@ -165,7 +169,211 @@ save_sys = SaveLoadSystem(".pkl", "saves") #Load save file from folder "saves"
 if save_sys.check_for_file("levels"): #if there is a save replaces level dictionary with one saved
     LEVELS = save_sys.load_data("levels")
 
-#ALL HELPERS
+#HELPERS
+class PathNode:
+    def __init__(self, x, y, platform, name):
+        self.x = x
+        self.y = y
+        self.platform = platform #Which platform this node belongs to
+        self.name = name
+
+def Jump_Simulate(start_x, start_y, direction, platforms):
+    hor_vel = direction * Simulation_HorSpeed
+    vert_vel = Jump_velocity
+    x = float(start_x)
+    y = float(start_y)
+    prev_bottom = y + Simulation_Height
+    for z in range(Simulation_MaxFrames):
+        x += hor_vel #update coords
+        vert_vel += Gravity
+        if vert_vel > Terminal_velocity:
+            vert_vel = Terminal_velocity
+        y += vert_vel
+        test_left = int(x)
+        test_top  = int(y)
+        test_rect = pygame.Rect(test_left, test_top, Simulation_Width, Simulation_Height)
+        cur_bottom = y + Simulation_Height
+        for p in platforms:
+            top = p.Hitbox_Rect.top
+            box = p.Hitbox_Rect
+            if vert_vel > 0 and prev_bottom <= top <= cur_bottom: #if falling and colliding with platform from above
+                if test_rect.right > box.left and test_rect.left < box.right: #if horizontal overlap
+                    return box #coords of landing
+        prev_bottom = cur_bottom
+    return None #if didnt land on platform
+
+def build_path_nodes(platforms):
+    nodes = [] #stores teleport coords for testign jumps left centre right
+    plat_to_nodes = {} #dictionary maps platforms to their nodes left mid and right
+
+    idx = 0 #platform number
+    for p in platforms:
+        top = p.Hitbox_Rect.top
+        left = p.Hitbox_Rect.left
+        right = p.Hitbox_Rect.right
+        stand_y = top - Simulation_Height
+        left_node_x   = left
+        center_node_x = (left + right) // 2 - Simulation_Width // 2
+        right_node_x  = right - Simulation_Width
+        base_name = "plat" + str(idx)
+
+        n_left   = PathNode(left_node_x, stand_y, p, base_name + "_L")
+        n_center = PathNode(center_node_x, stand_y, p, base_name + "_C")
+        n_right  = PathNode(right_node_x, stand_y, p, base_name + "_R")
+
+        nodes_index = len(nodes)
+        nodes.append(n_left)
+        nodes.append(n_center)
+        nodes.append(n_right)
+        plat_to_nodes[p] = [nodes_index, nodes_index + 1, nodes_index + 2]
+        idx += 1
+    return nodes, plat_to_nodes
+
+def Reachability_Graph(platforms):
+    nodes, plat_to_nodes = build_path_nodes(platforms)
+    graph = {}
+    for i in range(len(nodes)):
+        graph[i] = []
+
+    for p in plat_to_nodes: 
+        idxs = plat_to_nodes[p]
+        if len(idxs) == 3:
+            a, b, c = idxs[0], idxs[1], idxs[2] #add left centre right the connecting "nodes"
+            graph[a].append(b)
+            graph[b].append(a)
+            graph[b].append(c)
+            graph[c].append(b)
+
+    i = 0
+    for n in nodes:
+        centre_x = n.x + Simulation_Width * 0.5 #simulated enemy centre coord if teleported to the left right middle
+        best_platform = None
+        best_top = None
+
+        for p in platforms: #find closest platform below the platform enemy standing on so algo knows they can drop onto it
+            box = p.Hitbox_Rect
+            if p == n.platform:
+                continue
+            if box.top <= n.platform.Hitbox_Rect.top:
+                continue
+            if box.left <= centre_x <= box.right:
+                if (best_platform is None) or (box.top < best_top):
+                    best_platform = p
+                    best_top = box.top
+
+        if best_platform is not None: #Which node on the platform found to be closest is the closest
+            candidates = plat_to_nodes[best_platform]
+            best_node_index = None
+            best_distance = None
+            for j in candidates:
+                candidate_node = nodes[j] #left middle right
+                candidate_center_x = candidate_node.x + Simulation_Width * 0.5
+                difference_x = abs(candidate_center_x - centre_x)
+                if (best_node_index is None) or (difference_x < best_distance):
+                    best_node_index = j
+                    best_distance = difference_x
+            if best_node_index is not None:
+                graph[i].append(best_node_index)
+        i += 1
+
+    i = 0
+    for n in nodes:
+        for direction in (-1, +1):
+            landing_rect = Jump_Simulate(n.x, n.y, direction, platforms) #simulate jump left and right and all nodes on platform
+            if landing_rect is None:
+                continue
+            landing_platform = None
+            for p in platforms:
+                if p.Hitbox_Rect == landing_rect: #if platform = the platform the simulation landed on
+                    landing_platform = p
+                    break
+            if (landing_platform is None) or (landing_platform is n.platform):
+                continue
+
+            centre_x = n.x + Simulation_Width * 0.5
+            candidates = plat_to_nodes[landing_platform]
+            best_node_index = None
+            best_distance = None
+            for j in candidates:
+                candidate_node = nodes[j]
+                candidate_center_x = candidate_node.x + Simulation_Width * 0.5
+                difference_x = abs(candidate_center_x - centre_x)
+                if (best_node_index is None) or (difference_x < best_distance): #which node is horizontally closer
+                    best_node_index = j
+                    best_distance = difference_x
+            if best_node_index is not None:
+                graph[i].append(best_node_index)
+        i += 1
+    return nodes, graph
+
+def Simulation_Centre(node):
+    return node.x + Simulation_Width * 0.5, node.y + Simulation_Height * 0.5
+
+def Closest_NodeIndex_toPoint(px, py, nodes):
+    best_node_index = None
+    best_distance = None
+    i = 0
+    for n in nodes:
+        centrex, centrey = Simulation_Centre(n)
+        differencex = centrex - px
+        differencey = centrey - py
+        total = (differencex * differencex + differencey * differencey) ** 0.5
+        if best_node_index is None or total < best_distance:
+            best_node_index = i
+            best_distance = total
+        i += 1
+    return best_node_index
+
+def heuristic_cost(currentnode_index, goalnode_index, nodes): #estimation faster as dont do fully pythagoras
+    ax, ay = Simulation_Centre(nodes[currentnode_index]) #sim of enemy coords at these nodes
+    bx, by = Simulation_Centre(nodes[goalnode_index])
+    differencex = ax - bx
+    differencey = ay - by
+    return differencex**2 + differencey**2
+
+def edge_cost(currentnode_index, goalnode_index, nodes):
+    ax, ay = Simulation_Centre(nodes[currentnode_index])
+    bx, by = Simulation_Centre(nodes[goalnode_index])
+    differencex = ax - bx
+    differencey = ay - by
+    return (differencex**2 + differencey**2)**0.5
+
+def astar_search(Startnode_Index, Goalnode_Index, graph, nodes):
+    if Startnode_Index == Goalnode_Index:
+        return [Startnode_Index]
+    nodes_left = [Startnode_Index] #nodes waiting to be processed
+    came_from = {} #maps visited node to the node it came from
+    gn = {Startnode_Index: 0.0} #g(n) {index,distance}   heuristic cost == h(n)
+
+    while nodes_left:
+        best_nodeindex = nodes_left[0]
+        fn = gn.get(best_nodeindex, 10**20) + heuristic_cost(best_nodeindex, Goalnode_Index, nodes) #gn.get get distance value of best_node if node doesnt exist return 10**20
+        for n in nodes_left[1:]: #f(n) = g(n) + h(n) skip first node
+            score = gn.get(n, 10**20) + heuristic_cost(n, Goalnode_Index, nodes)
+            if score < fn:
+                fn = score #select node with smalles total cost to travel down
+                best_nodeindex = n #node closest to goal
+
+        current = best_nodeindex
+        if current == Goalnode_Index:
+            path = [current]
+            while current in came_from:
+                current = came_from[current] #traverse back in graph to previous node
+                path.append(current)
+            path.reverse()
+            return path #final path if found
+
+        nodes_left.remove(current)
+        for neighbor in graph.get(current, []): #index of nodes reachable from current node
+            step_cost = edge_cost(current, neighbor, nodes) #actual distance between current and its neigbours
+            neighbour_dist = gn.get(current, 10**20) + step_cost #distance need to get to current node + distance to neigbouring node
+            if neighbour_dist < gn.get(neighbor, 10**20):
+                came_from[neighbor] = current #if find new shortest distance to neighbour(node) set the record the node which leads to shortest path
+                gn[neighbor] = neighbour_dist #new distance
+                if neighbor not in nodes_left:#add neigbour to list to be explored again as either first contact or recalculate distances
+                    nodes_left.append(neighbor)
+    return [] #if no path found
+
 def white_mask(img):
     return pygame.mask.from_threshold(img,(255, 255, 255, 255),(1, 1, 1, 255)) #if color is in the range (255, 255, 255, 255) +- (1, 1, 1, 255) it becomes a mask for attack collision
 
@@ -179,7 +387,7 @@ def world_center(camera):
 
 def Select_Edge(platform, mousex, mousey):
     r = platform.Hitbox_Rect
-    on_left   = abs(mousex - r.left)   <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
+    on_left   = abs(mousex - r.left)   <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency #how close need to be to select edge
     on_right  = abs(mousex - r.right)  <= clickleniency and r.top - clickleniency <= mousey <= r.bottom + clickleniency
     on_top    = abs(mousey - r.top)    <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
     on_bottom = abs(mousey - r.bottom) <= clickleniency and r.left - clickleniency <= mousex <= r.right + clickleniency
@@ -192,7 +400,6 @@ def Select_Edge(platform, mousex, mousey):
     if on_bottom:
         return "bottom"
     return None
-
 
 def next_platform_key(level_name):
     d = LEVELS[level_name]["platforms"]  #platform names e.g. "p1" 
@@ -233,14 +440,14 @@ def respawn_player():
     player.hurt_cooldown = player.hurt_cooldown_max
     player.cancel_grapple()
 
-
 def _manager_respawn():
     respawn_player()
 
 def _manager_switch_level(idx):
-    global current_level, platforms, player, enemies, goals, camera, follow
+    global current_level, platforms, player, enemies, goals, camera, follow, PATH_NODES, PATH_GRAPH
     current_level = idx
     platforms, player, enemies, goals = load_level(Level_list[current_level])
+    PATH_NODES, PATH_GRAPH = Reachability_Graph(platforms)
     camera = Camera(player)
     follow = Follow(camera, player)
     camera.setmethod(follow)
@@ -280,6 +487,30 @@ def load_level(level_number):
         g = current_level["goals"][key]
         goals.append(pygame.Rect(g["x"], g["y"], g["w"], g["h"]))
     return platforms, player, enemies, goals
+
+def platform_below_player(player, platforms):
+    feet_y = player.playery + player.SpriteHeight
+    left   = player.playerx
+    right  = player.playerx + player.SpriteWidth
+    platform = None
+    best_top = None
+    for p in platforms:
+        box = p.Hitbox_Rect
+        if right > box.left and left < box.right: #hor overlap
+            if box.top >= feet_y - 1:
+                if platform is None or box.top < best_top:
+                    platform = p
+                    best_top = box.top
+    return platform
+
+def player_nav_point(player, platforms):
+    centrex = player.playerx + player.SpriteWidth * 0.5
+    p = platform_below_player(player, platforms)
+    if p is None:
+        centrey = player.playery + player.SpriteHeight * 0.5
+    else:
+        centrey = p.Hitbox_Rect.top - Simulation_Height  * 0.5
+    return centrex, centrey
 
 class Camera:
     def __init__(self, player):
@@ -605,7 +836,6 @@ class Player:
         self.current_attack_rect = pygame.Rect(0, 0, 0, 0)
         self.current_attack_mask = None
 
-
         self.idle_right = self.walk_right[0]
         self.idle_left  = self.walk_left[0]
         self.walk_index = 0              #index of current animation frame
@@ -667,7 +897,7 @@ class Player:
             self.aim_direction = self.direction_facing
 
         #GRAPPLE
-        if self.grapple_pulling:                      #If grapple has been attatched, player speed ignored so grapple constant speed    
+        if self.grapple_pulling:      #If grapple has been attatched, player speed ignored so grapple constant speed    
             self.hor_velocity = 0                           
             self.vert_velocity = 0                    
             return                                       
@@ -724,7 +954,6 @@ class Player:
 
         self.jump_held = w_down #updates if w being held down back to false when not being held down so only first input of W counted as only false for first input 
                             
-
         if self.touch_ground == False:
             self.vert_velocity += Gravity
             if self.vert_velocity > Terminal_velocity:
@@ -734,7 +963,6 @@ class Player:
             self.flying = True
         else:
             self.flying = False
-
         self.friction(keys)
 
     def friction(self, keys):  #needs friction so that the player does not keep on going when no keys are pressed
@@ -880,9 +1108,6 @@ class Player:
         self.current_attack_rect.y = attacky
         self.current_attack_mask = mask
 
-
-
-
     def Attack_Collision_Platform(self, plat):
         if (not self.occupied) or (self.current_attack_mask is None):
             return False
@@ -926,26 +1151,22 @@ class Player:
             self.Player_Rect.topleft = (self.playerx, self.playery)
             return True
 
-        
         if self.vert_velocity < 0 and prev_top >= box.bottom >= cur_top and horizontal_overlap:
             self.playery = box.bottom
             self.vert_velocity = 0
             self.touch_ground = False
             self.Player_Rect.topleft = (self.playerx, self.playery)
             return True
-
         return False
 
     def Platform_Collision_H(self, plat):
         box = plat.Hitbox_Rect
-
         prev_left   = self.playerx - self.hor_velocity
         prev_right  = prev_left + self.SpriteWidth
         cur_left    = self.playerx
         cur_right   = self.playerx + self.SpriteWidth
         cur_top     = self.playery
         cur_bottom  = self.playery + self.SpriteHeight
-
         vertical_overlap = (cur_bottom > box.top and cur_top < box.bottom)
 
         # moving right into wall
@@ -961,13 +1182,11 @@ class Player:
             self.hor_velocity = 0
             self.Player_Rect.topleft = (self.playerx, self.playery)
             return True
-
         return False
 
     def Attack_Collision_Enemy(self, enemy):
         if (not self.occupied) or (self.current_attack_mask is None):
             return False
-
         offset = (enemy.Player_Rect.x - self.current_attack_rect.x, enemy.Player_Rect.y - self.current_attack_rect.y)
         overlap = self.current_attack_mask.overlap(enemy.Player_Mask, offset)
         return bool(overlap)
@@ -1016,7 +1235,6 @@ class Player:
                 self.grapple_speed_mult = min(self.grapple_max_mult,1.0 + self.grapple_speed_scale * ((self.hor_velocity**2 + self.vert_velocity**2) ** 0.5))
                 self.grapple_tip.x = enemycentre_x  # snap tip to enemy center while pulling
                 self.grapple_tip.y = enemycentre_y
-
         elif self.grapple_pulling:                           
             playercentre_x = self.playerx + self.SpriteWidth * 0.5
             playercentre_y = self.playery + self.SpriteHeight * 0.5
@@ -1053,7 +1271,6 @@ class Healthbar:
         pygame.draw.rect(surface, RED, (self.x, self.y, self.width, self.height))
         pygame.draw.rect(surface, GREEN, (self.x, self.y, self.width * ratio, self.height))
 
-
 class Melee_Enemy(Player):
     def __init__(self, x, y, platforms):
         super().__init__(x, y, platforms)
@@ -1074,6 +1291,7 @@ class Melee_Enemy(Player):
             img_l = img_l.convert_alpha()
             img_l = pygame.transform.scale(img_l, (self.SpriteWidth, self.SpriteHeight))
             self.walk_left.append(img_l)
+
         self.idle_right = self.walk_right[0]
         self.idle_left  = self.walk_left[0]
         self.Player_Mask = pygame.mask.from_surface(self.idle_right)
@@ -1081,13 +1299,22 @@ class Melee_Enemy(Player):
         self.walk_index = 0
         self.walk_anim_counter = 0
         self.walk_anim_max = 10
-        #Aggro
+
+        # Aggro / movement
         self.patrol_speed = 1
         self.direction = 1  # 1 = right, -1 = left
-        self.aggro_radius = 150  #Enemy detection radius
+        self.aggro_radius = 150
         self.chase_speed  = 3
-        self.show_aggro   = True
-        #Attack
+        self.show_aggro = True
+        self.aggro_active = False
+        self.aggro_timer = 0
+        self.aggro_duration_frames = 240
+        self.current_path = []
+        self.path_pointer = 0
+        self.path_recalc_timer = 0
+        self.path_recalc_interval = 30
+
+        # Attack
         self.occupied = False
         self.attack_cooldown = 0
         self.attack_duration = 10
@@ -1095,7 +1322,7 @@ class Melee_Enemy(Player):
         self.Primary_width = 100
         self.Primary_height = 30
         self.Primary_damage = 10
-
+        self.is_ranged = False
         
         self.Enemy_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
         self.Enemy_Right_Attack = pygame.transform.scale(self.Enemy_Right_Attack, (self.Primary_width, self.Primary_height))
@@ -1117,37 +1344,105 @@ class Melee_Enemy(Player):
         self.Enemy_Attack_Up_Mask = pygame.mask.from_surface(self.Enemy_Up_Attack)
         self.Enemy_Attack_Up_Rect = self.Enemy_Up_Attack.get_rect()
 
-        self.jump_speed = Jump_velocity      #vert jump speed
-        self.jump_hspeed = self.chase_speed  #hor jump speed
-        self.max_jump_sim_frames = 90         #number of frames jump test can last otherwise infinite jump state   
+        self.jump_speed = Jump_velocity
+        self.jump_hspeed = Simulation_HorSpeed
+        self.max_jump_sim_frames = Simulation_MaxFrames
 
+        # Return-to-center
         self.returning_to_center = False
         self.return_target_x = 0.0
         self.center_tolerance = 6.0
-        self.stuck_frames = 0         # Counts consecutive frames which enemy does not move so stuck
-        self.stuck_frame_limit = 18     # number of frames for enemy to realise it is stuck
-        self._last_x_for_stuck = float(x)      # previous x
+        self.stuck_frames = 0
+        self.stuck_frame_limit = 18
+        self._last_x_for_stuck = float(x)
+
+        # NEW: committed gap jump state
+        self.is_gap_jumping = False
+        self.jump_target_plat = None
+
+    def draw(self, screen, offset):
+        # Face the way we're actually moving / patrolling
+        if self.direction > 0:
+            self.direction_facing = "right"
+        else:
+            self.direction_facing = "left"
+
+        moving_on_ground = (abs(self.hor_velocity) > 0.1) and self.touch_ground
+
+        if moving_on_ground:
+            self.walk_anim_counter += 1
+            if self.walk_anim_counter >= self.walk_anim_max:
+                self.walk_anim_counter = 0
+                self.walk_index = (self.walk_index + 1) % len(self.walk_right)
+
+            if self.direction_facing == "right":
+                sprite = self.walk_right[self.walk_index]
+            else:
+                sprite = self.walk_left[self.walk_index]
+        else: #if idle use first frame of walking animation
+            self.walk_anim_counter = 0
+            self.walk_index = 0
+            if self.direction_facing == "right":
+                sprite = self.idle_right
+            else:
+                sprite = self.idle_left
+        screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
+
+        # hp bar
+        bar_w = self.SpriteWidth
+        bar_h = 6
+        x = self.playerx - offset.x
+        y = self.playery - 10 - offset.y
+        hp = max(0, min(self.health, self.player_maxhp))
+        ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0
+        pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))
+        pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))
+
+        # aggro radius
+        if self.show_aggro:
+            aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x)
+            aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
+            pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
+
+        # attack sprite
+        self.draw_Primary(screen, offset)
 
     def _start_return_to_center(self, cur_plat):
         self.returning_to_center = True
-        self.return_target_x = cur_plat.Hitbox_Rect.centerx    #enemy tries to return to centre of platform
+        self.return_target_x = cur_plat.Hitbox_Rect.centerx
         self.stuck_frames = 0
         self._last_x_for_stuck = self.playerx
 
-    def _try_gap_jump(self, direction, cur_plat): #if moving left check if player can jump off left edge and land on platform and vice versa
+    def _try_gap_jump(self, direction, cur_plat):
         if self.touch_ground == False:
             return False
-        if direction < 0:  #direction -1 = left 1 = right if jumping left use left edge of enemy 
+
+        if direction < 0:
             start_x = self.playerx
         else:
             start_x = self.playerx + self.SpriteWidth - 1
-        start_y = cur_plat.Hitbox_Rect.top - self.SpriteHeight                #aligns player and platform feet right on platform top
-        landing = self._simulate_jump_path(start_x, start_y, direction)
-        if landing is None:
-            return False  #no possible jumps dont jump
-        self.vert_velocity = self.jump_speed #jump
-        self.hor_velocity  = direction * self.jump_hspeed 
-        self.touch_ground  = False 
+        start_y = cur_plat.Hitbox_Rect.top - self.SpriteHeight
+
+        landing_plat = self._simulate_jump_path(start_x, start_y, direction)
+        if landing_plat is None:
+            return False
+        if landing_plat is cur_plat:
+            return False
+
+        enemy_cx = self.playerx + self.SpriteWidth * 0.5
+        land_cx = landing_plat.Hitbox_Rect.centerx
+        if abs(land_cx - enemy_cx) < 10: #if the platforms are very close together dont jump e.g. one big platform made up of small platforms linked together
+            return False
+
+        self.vert_velocity = self.jump_speed #used in roam for jump
+        self.hor_velocity  = direction * self.jump_hspeed
+        self.touch_ground  = False
+        self.is_gap_jumping = True
+        self.jump_target_plat = landing_plat
+        if direction > 0:
+            self.direction = 1
+        else:
+            self.direction = -1
         return True
 
     def _simulate_jump_path(self, startingx, startingy, direction):
@@ -1157,56 +1452,49 @@ class Melee_Enemy(Player):
         y = float(startingy)
         prev_bottom = y + self.SpriteHeight
 
-        for _ in range(self.max_jump_sim_frames):  #simulates jump for certain frames 
+        for z in range(self.max_jump_sim_frames): #simulate self.max_jump_sim_frames
             x += hor_vel
             vert_vel += Gravity
             if vert_vel > Terminal_velocity:
                 vert_vel = Terminal_velocity
             y += vert_vel
-
             test_left = int(x)
             test_top  = int(y)
             test_rect = pygame.Rect(test_left, test_top, self.SpriteWidth, self.SpriteHeight)
             cur_bottom = y + self.SpriteHeight
-
             for p in self.platforms:
                 top = p.Hitbox_Rect.top
-                if vert_vel > 0 and prev_bottom <= top <= cur_bottom: #if simulated player falling and overlap with platform verticaly
-                    if test_rect.right > p.Hitbox_Rect.left and test_rect.left < p.Hitbox_Rect.right: #if overlap horizontally with platform
-                        return p.Hitbox_Rect
-            prev_bottom = cur_bottom 
+                box = p.Hitbox_Rect
+                if vert_vel > 0 and prev_bottom <= top <= cur_bottom:
+                    if test_rect.right > box.left and test_rect.left < box.right:
+                        return p #if land return which platform land on
+            prev_bottom = cur_bottom
         return None
 
     def Attack_decide(self, player): 
-        if self.attack_cooldown > 0 or self.occupied:  #If not occupied
+        if self.attack_cooldown > 0 or self.occupied:
             return 
-
-        # centers                                                  
         enemycentre_x = self.playerx + self.SpriteWidth  * 0.5                   
         enemycentre_y = self.playery + self.SpriteHeight * 0.5                
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5             
         playercentre_y = player.playery + player.SpriteHeight * 0.5             
-        #Aggro radius
-        dx = playercentre_x - enemycentre_x                                                
+        dx = playercentre_x - enemycentre_x                                                 
         dy = playercentre_y - enemycentre_y
-        if (dx*dx + dy*dy) > (self.aggro_radius * self.aggro_radius): #if player outside detection radius dont attack
+        if (dx*dx + dy*dy) > (self.aggro_radius * self.aggro_radius):
             return                                                   
-        
         horizontal_leniencyforvert = abs(dx) <= 20                            
-        if playercentre_y < enemycentre_y and horizontal_leniencyforvert:  #if player above enemy and close enough   
+        if playercentre_y < enemycentre_y and horizontal_leniencyforvert:
             self.attack_direction = "up"                        
-        elif playercentre_y > enemycentre_y and horizontal_leniencyforvert: #if player below enemy and close enough                            
+        elif playercentre_y > enemycentre_y and horizontal_leniencyforvert:
             self.attack_direction = "down"                         
-        else:                                                      
+        else:
             if dx > 0:
                 self.attack_direction = "right"
             else:
                 self.attack_direction = "left"
-     
-        #Attack done
-        self.occupied = True                                         
-        self.attack_frame = self.attack_duration                      
-        self.attack_cooldown = 40                                    
+        self.occupied = True
+        self.attack_frame = self.attack_duration
+        self.attack_cooldown = 40
 
     def Attackcooldown(self):  
         if self.attack_cooldown > 0:
@@ -1217,7 +1505,7 @@ class Melee_Enemy(Player):
                 self.occupied = False
 
     def draw_Primary(self, screen, offset): 
-        if self.occupied == False:
+        if not self.occupied:
             return
         if self.attack_direction == "right":
             ax = self.playerx + self.SpriteWidth
@@ -1247,30 +1535,103 @@ class Melee_Enemy(Player):
             self.Enemy_Attack_Up_Rect.x = ax
             self.Enemy_Attack_Up_Rect.y = ay
 
-    def _standing_on_platform(self): #checks if currently standing on platform
+    def _standing_on_platform(self):
         feet_y = self.playery + self.SpriteHeight
         for p in self.platforms:
-            box = p.Hitbox_Rect #collision box
-            if (self.playerx + self.SpriteWidth > box.left and self.playerx < box.right and abs(feet_y - box.top) <= 1): #if horizontally overlpaping and standing on surface (1 pixel tolerance)
-                return p #retursn which platform currently being stood on
+            box = p.Hitbox_Rect
+            if (self.playerx + self.SpriteWidth > box.left and
+                self.playerx < box.right and
+                abs(feet_y - box.top) <= 1):
+                return p
         return None
 
-    def Roam(self,player):
+    def Roam(self, player):
+        if self.is_gap_jumping: #If in the middle of jump continue it
+            self.playerx += self.hor_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            for p in self.platforms:
+                self.Platform_Collision_H(p)
+            self._apply_gravity_and_ground()
+
+            if self.touch_ground: #when land, clear jump state
+                self.is_gap_jumping = False
+                self.jump_target_plat = None
+            self.Attackcooldown()
+            return
+
         enemycentre_x = self.playerx + self.SpriteWidth  * 0.5  
         enemycentre_y = self.playery + self.SpriteHeight * 0.5  
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
         playercentre_y = player.playery + player.SpriteHeight * 0.5
-        dx = playercentre_x - enemycentre_x   #difference in x
-        dy = playercentre_y - enemycentre_y   #difference in y
-        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius) #TRUE/FALSE
+        dx = playercentre_x - enemycentre_x
+        dy = playercentre_y - enemycentre_y
+        dist2 = dx*dx + dy*dy
+        in_range_now = dist2 <= (self.aggro_radius * self.aggro_radius)
+
+        if in_range_now:
+            self.aggro_active = True
+            self.aggro_timer = self.aggro_duration_frames
+        elif self.aggro_active:
+            if self.aggro_timer > 0:
+                self.aggro_timer -= 1
+            if self.aggro_timer <= 0:
+                self.aggro_active = False
+                self.current_path = []
+                self.path_pointer = 0 #node enemy currently trying to walk towards
+
+        in_aggro = self.aggro_active
         self.Attack_decide(player)
-        cur_plat = self._standing_on_platform() 
+        cur_plat = self._standing_on_platform() #platform enemy standing on
+        #If player is airborn
+        if in_aggro and player.touch_ground == False and cur_plat is not None:
+            if playercentre_x > enemycentre_x: #keep chasing horizontally towards the player's x
+                self.direction = 1
+            else:
+                self.direction = -1
+            self.hor_velocity = self.chase_speed * self.direction
+            self.playerx += self.hor_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            for p in self.platforms:
+                self.Platform_Collision_H(p)
 
-        #RETURN TO CENTRE ONCE CANT JUMP TO NEXT PLATFORM
+            box = cur_plat.Hitbox_Rect
+            min_x = box.left #only can walk to edge of platforms
+            max_x = box.right - self.SpriteWidth
+            if self.playerx < min_x:
+                self.playerx = min_x
+                self.hor_velocity = 0
+            if self.playerx > max_x:
+                self.playerx = max_x
+                self.hor_velocity = 0
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            self._apply_gravity_and_ground()
+            self.Attackcooldown()
+            return
+
+        #Same platform chase
+        same_platform = in_aggro and cur_plat is not None and player.curr_plat is not None and player.curr_plat is cur_plat
+        if same_platform:
+            if playercentre_x > enemycentre_x:
+                self.direction = 1
+            else:
+                self.direction = -1
+            self.hor_velocity = self.chase_speed * self.direction
+            self.playerx += self.hor_velocity
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            hit_wall = False
+            for p in self.platforms:
+                if self.Platform_Collision_H(p):
+                    hit_wall = True
+            if hit_wall:
+                self.direction *= -1
+            self._apply_gravity_and_ground()
+            self.Attackcooldown()
+            return
+
+        # return-to-center
         if self.returning_to_center and cur_plat is not None:
-            center_x = float(self.return_target_x) #centre plat
-
-            if (self.playerx + self.SpriteWidth * 0.5) < center_x: #change direction depending if center is left or right of enemy
+            center_x = float(self.return_target_x)
+            if (self.playerx + self.SpriteWidth * 0.5) < center_x:
                 self.direction = 1
             else:
                 self.direction = -1
@@ -1283,19 +1644,19 @@ class Melee_Enemy(Player):
             self.Player_Rect.topleft = self.Sprite_rect_pos()
 
             if abs((self.playerx + self.SpriteWidth * 0.5) - center_x) <= self.center_tolerance:
-                self.returning_to_center = False #successfully returned to center
+                self.returning_to_center = False
                 self.stuck_frames = 0
 
-            if abs(self.playerx - self._last_x_for_stuck) < 0.1:             #if x barely changes across frames enemy stuck
+            if abs(self.playerx - self._last_x_for_stuck) < 0.1:
                 self.stuck_frames += 1 
                 if self.stuck_frames >= self.stuck_frame_limit:
-                    self.returning_to_center = False #stop trying to return to center
+                    self.returning_to_center = False
                     self.stuck_frames = 0
-            else: #once moving again reset stuck frames so doesnt build up over time over things such as staircases
+            else:
                 self.stuck_frames = 0 
                 self._last_x_for_stuck = self.playerx
 
-            if self.touch_ground == False:
+            if not self.touch_ground:
                 self.vert_velocity += Gravity
                 if self.vert_velocity > Terminal_velocity:
                     self.vert_velocity = Terminal_velocity
@@ -1311,24 +1672,61 @@ class Melee_Enemy(Player):
             self.touch_ground = landed 
             if landed:
                 self.vert_velocity = 0
+            self.Attackcooldown()
             return
+        use_path = False
 
-        #AGGRO
-        if in_aggro:  #Face and move toward player's x 
-            if playercentre_x > enemycentre_x:
-                self.direction = 1
-            else:
-                self.direction = -1
-            self.hor_velocity = self.chase_speed * self.direction   
-        else: 
-            #Normal patrol 
-            if self.direction > 0:
-                self.direction_facing = "right"
-            else:
-                self.direction_facing = "left"#Only in patrol mode
-            self.hor_velocity = self.patrol_speed * self.direction
+        # A* pathfinding
+        if in_aggro and len(PATH_NODES) > 0 and player.touch_ground: #when player on ground
+            if self.path_recalc_timer > 0: #time between each path calculation so that enemy does not oscillate between paths
+                self.path_recalc_timer -= 1
+            need_new_path = False
 
-        # move horizontally, resolve walls
+            if len(self.current_path) == 0:
+                need_new_path = True
+            elif self.path_recalc_timer == 0:
+                need_new_path = True
+            
+            if need_new_path:
+                goalx, goaly = player_nav_point(player, self.platforms) #center x of player, y level of platform under
+                start_idx = Closest_NodeIndex_toPoint(enemycentre_x, enemycentre_y, PATH_NODES)
+                goal_idx  = Closest_NodeIndex_toPoint(goalx, goaly, PATH_NODES)
+                new_path = astar_search(start_idx, goal_idx, PATH_GRAPH, PATH_NODES)
+
+                if new_path:
+                    self.current_path = new_path
+                    self.path_pointer = 0
+                    self.path_recalc_timer = self.path_recalc_interval
+                else: #reset
+                    self.current_path = []
+                    self.path_pointer = 0
+
+            if self.current_path and self.path_pointer < len(self.current_path): #not at end of path
+                node_idx = self.current_path[self.path_pointer]
+                target_node = PATH_NODES[node_idx]
+                target_x, target_y = Simulation_Centre(target_node)
+
+                if abs(enemycentre_x - target_x) < 4:
+                    self.path_pointer += 1 #if close go to next node in path
+                else:
+                    use_path = True
+                    if target_x > enemycentre_x:
+                        self.direction = 1 #animation playing correctly
+                    else:
+                        self.direction = -1
+                    self.hor_velocity = self.chase_speed * self.direction
+
+        #if on same platform enemy and player original logic
+        if not use_path:
+            if in_aggro:
+                if playercentre_x > enemycentre_x:
+                    self.direction = 1
+                else:
+                    self.direction = -1
+                self.hor_velocity = self.chase_speed * self.direction
+            else:
+                self.hor_velocity = self.patrol_speed * self.direction
+
         self.playerx += self.hor_velocity
         self.Player_Rect.topleft = self.Sprite_rect_pos()
         hit_wall = False
@@ -1336,31 +1734,33 @@ class Melee_Enemy(Player):
             if self.Platform_Collision_H(p):
                 hit_wall = True
         if hit_wall:
-            self.direction *= -1 #changes hor direction if collided
+            self.direction *= -1
 
-        if cur_plat is not None:
-            if self.direction > 0 and cur_plat.right_edge_rect and self.Player_Rect.colliderect(cur_plat.right_edge_rect): #if moving right and at edge and enemy overlpa with yellow rect
-                self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth 
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
-                if in_aggro and player_to_right and self.touch_ground:            
-                    if self._try_gap_jump(+1, cur_plat) == False:                 #if simulation says enemy is able to jump gap make enemy jump gap 
-                        self._start_return_to_center(cur_plat)               #otherwise make enemy try return to middle     
-                else:                                                             
-                    self.direction = -1                                         
+        #Turn back in roam when hit right edge enemy on plat if cant jump
+        if cur_plat is not None and self.direction > 0 and cur_plat.right_edge_rect is not None and self.Player_Rect.colliderect(cur_plat.right_edge_rect):
+            self.playerx = cur_plat.right_edge_rect.left - self.SpriteWidth
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
 
-            if self.direction < 0 and cur_plat.left_edge_rect and self.Player_Rect.colliderect(cur_plat.left_edge_rect):    #moving left
-                self.playerx = cur_plat.left_edge_rect.right
-                self.Player_Rect.topleft = self.Sprite_rect_pos()
-                player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
-                if in_aggro and player_to_left and self.touch_ground:
-                    if self._try_gap_jump(-1, cur_plat) == False:
-                        self._start_return_to_center(cur_plat)
-                else:
-                    self.direction = 1
+            if in_aggro == True and player_to_right == True and self.touch_ground == True:
+                if self._try_gap_jump(+1, cur_plat) == False: #cant jump
+                    self._start_return_to_center(cur_plat)
+            else:
+                self.direction = -1
+
+        #LEFT VER
+        if cur_plat is not None and self.direction < 0 and cur_plat.left_edge_rect is not None and self.Player_Rect.colliderect(cur_plat.left_edge_rect):
+            self.playerx = cur_plat.left_edge_rect.right
+            self.Player_Rect.topleft = self.Sprite_rect_pos()
+            player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
+
+            if in_aggro == True and player_to_left == True and self.touch_ground == True:
+                if self._try_gap_jump(-1, cur_plat) == False:
+                    self._start_return_to_center(cur_plat)
+            else:
+                self.direction = 1
         self._apply_gravity_and_ground()
         self.Attackcooldown()
-
 
     def _apply_gravity_and_ground(self):
         if not self.touch_ground:
@@ -1375,70 +1775,20 @@ class Melee_Enemy(Player):
         landed = False
         for p in self.platforms:
             if self.Platform_Collision_V(p, previous_top):
-                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top: #if vertical vel was stopped by collison and player bottom exactly on platform top
+                if self.vert_velocity == 0 and self.playery + self.SpriteHeight == p.Hitbox_Rect.top:
                     landed = True
 
         feet_y = self.playery + self.SpriteHeight
         for p in self.platforms:
             box = p.Hitbox_Rect
             horizontally_overlap = self.playerx + self.SpriteWidth > box.left and self.playerx < box.right
-            if horizontally_overlap and abs(feet_y - box.top) <= 1: #if distnance betwen feet and plat <=1
+            if horizontally_overlap and abs(feet_y - box.top) <= 1:
                 landed = True
                 self.curr_plat = p
                 break
-
         self.touch_ground = landed
         if self.touch_ground:
             self.vert_velocity = 0
-        
-    def draw(self, screen, offset):
-        if self.direction > 0:
-            self.direction_facing = "right"
-        else:
-            self.direction_facing = "left"
-
-        moving_on_ground = False
-        if abs(self.hor_velocity) > 0.1 and self.touch_ground == True:
-            moving_on_ground = True
-
-        if moving_on_ground:
-            self.walk_anim_counter += 1
-            if self.walk_anim_counter >= self.walk_anim_max:
-                self.walk_anim_counter = 0
-                self.walk_index = (self.walk_index + 1) % len(self.walk_right)
-
-            if self.direction_facing == "right":
-                sprite = self.walk_right[self.walk_index]
-            else:
-                sprite = self.walk_left[self.walk_index]
-        else:
-            self.walk_anim_counter = 0
-            self.walk_index = 0
-            if self.direction_facing == "right":
-                sprite = self.idle_right
-            else:
-                sprite = self.idle_left
-
-        screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
-
-        bar_w = self.SpriteWidth
-        bar_h = 6
-        x = self.playerx - offset.x
-        y = self.playery - 10 - offset.y
-        hp = max(0, min(self.health, self.player_maxhp))
-        ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0
-        pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))
-        pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))
-
-        # aggro radius
-        if self.show_aggro:
-            aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x)
-            aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
-            pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y), self.aggro_radius, 1)
-
-        # attack sprite if attacking
-        self.draw_Primary(screen, offset)
-
 
 class Ranged_Enemy(Melee_Enemy):
     def __init__(self, x, y, platforms):
@@ -1446,8 +1796,8 @@ class Ranged_Enemy(Melee_Enemy):
         self.patrol_speed = 0.75
         self.chase_speed  = 1.15
         self.aggro_radius = 260 
-        self.edge_probe   = 6 #Pixels ahead to check for edges makes ranged enemy feel more "cautious"
         #LASER PROPERTIES
+        self.is_ranged = True
         self.laser_state = "idle"  #not aiming
         self.laser_charge_frames   = int(0.50 * 60) #Telegraph duration
         self.laser_fire_frames     = int(0.15 * 60)
@@ -1457,9 +1807,30 @@ class Ranged_Enemy(Melee_Enemy):
         self.laser_width     = 8
         self.laser_range     = 2000
         self.Primary_damage  = 15
-
         self._beam_p1 = None  #laser start world coordinate
         self._beam_p2 = None  #laser end world coordinate
+        #Animation
+        self.ray_right = []
+        self.ray_left  = []
+        ray_sizes = [
+            (93, 82),
+            (93, 82),
+            (80, 80),
+            (90, 90),
+        ]
+        for i in range(4):
+            w, h = ray_sizes[i]
+            img_r = pygame.image.load("Ray_Right_" + str(i) + ".png").convert_alpha()
+            img_r = pygame.transform.scale(img_r, (w, h))
+            self.ray_right.append(img_r)
+            img_l = pygame.image.load("Ray_Left_" + str(i) + ".png").convert_alpha()
+            img_l = pygame.transform.scale(img_l, (w, h))
+            self.ray_left.append(img_l)
+        self.ray_index = 0
+        self.ray_anim_counter = 0
+        self.ray_anim_max = 10
+        self.ray_playing = False
+        self.ray_direction = "right"
 
     def Laser_Collision(self, enemyx, enemyy, ratiox, ratioy, laser_range, player_rect, half_width):
         if abs(ratiox) >= abs(ratioy) and ratiox != 0:  #when calculating if close to 0 massive number not usable
@@ -1481,26 +1852,44 @@ class Ranged_Enemy(Melee_Enemy):
 
     def Enemy_Center(self):
         return (self.playerx + self.SpriteWidth * 0.5, self.playery + self.SpriteHeight * 0.5)
-
+    
+    def Beam_Origin(self): #manually tweak origin
+        if self.ray_direction == "right":
+            ox = self.playerx + self.SpriteWidth + 10
+            oy = self.playery + 20
+        else:
+            ox = self.playerx + 10
+            oy = self.playery + 20
+        return ox, oy
+    
     def Lock_Direction(self, player):
-        enemyx, enemyy = self.Enemy_Center()
+        originx, originy = self.Beam_Origin()
         playercentrex = player.playerx + player.SpriteWidth  * 0.5
         playercentrey = player.playery + player.SpriteHeight * 0.5
-        distance_difference_x = (playercentrex - enemyx)
-        distance_difference_y = (playercentrey - enemyy)
-        distance_difference_tot = (distance_difference_x ** 2 + distance_difference_y ** 2) ** 0.5
-        if distance_difference_tot == 0:
-            distance_difference_tot = 1.0
-        ratiox = distance_difference_x / distance_difference_tot #unit length
-        ratioy = distance_difference_y / distance_difference_tot
-        self._beam_p1 = (enemyx + ratiox * 12, enemyy + ratioy * 12) #ratiox/y * 12 move 12 pixels in this direction start of laser coords (unit vector x and y)
-        self._beam_p2 = (enemyx + ratiox * self.laser_range, enemyy + ratioy * self.laser_range) #end laser cords
+        distance_difference_x = playercentrex - originx
+        distance_difference_y = playercentrey - originy
+        dist = (distance_difference_x*distance_difference_x + distance_difference_y*distance_difference_y) ** 0.5
+        if dist == 0:
+            dist = 1.0
+        ratiox = distance_difference_x / dist
+        ratioy = distance_difference_y / dist
+        self._beam_p1 = (originx, originy)
+        self._beam_p2 = (originx + ratiox * self.laser_range, originy + ratioy * self.laser_range)
 
     def Begin_Telegraph(self, player):
         self.Lock_Direction(player)
         self.laser_state = "telegraph"
-        self.laser_timer = self.laser_charge_frames #set to max
-        self.hor_velocity = 0 #stop enemy moving before firing
+        self.laser_timer = self.laser_charge_frames
+        self.hor_velocity = 0
+        enemyx, enemyy = self.Enemy_Center()
+        playercentrex = player.playerx + player.SpriteWidth * 0.5
+        if playercentrex >= enemyx:
+            self.ray_direction = "right"
+        else:
+            self.ray_direction = "left"
+        self.ray_playing = True
+        self.ray_index = 0
+        self.ray_anim_counter = 0
 
     def Begin_Firing(self):
         self.laser_state = "firing"
@@ -1558,7 +1947,6 @@ class Ranged_Enemy(Melee_Enemy):
         dx = playercentre_x - enemycentre_x
         dy = playercentre_y - enemycentre_y
         in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
-        self.Attack_decide(player)
         cur_plat = self._standing_on_platform()
         #Return to centre
         if self.returning_to_center == True and cur_plat is not None:
@@ -1639,18 +2027,61 @@ class Ranged_Enemy(Melee_Enemy):
         self.Attackcooldown()
 
     def draw(self, screen, offset):
-        super().draw(screen, offset)  #enemy base sprite and HP bar
-
+        if (self.laser_state == "telegraph") or (self.laser_state == "firing" and self.ray_playing):
+            if self.direction > 0:
+                self.direction_facing = "right"
+            else:
+                self.direction_facing = "left"
+            self.ray_anim_counter += 1
+            if self.ray_anim_counter >= self.ray_anim_max:
+                self.ray_anim_counter = 0
+                self.ray_index += 1
+                if self.ray_index >= len(self.ray_right):
+                    self.ray_playing = False
+                    self.ray_index = len(self.ray_right) - 1
+            if self.ray_playing:
+                if self.ray_direction == "right":
+                    sprite = self.ray_right[self.ray_index]
+                else:
+                    sprite = self.ray_left[self.ray_index]
+            else:
+                if self.direction_facing == "right":
+                    sprite = self.idle_right
+                else:
+                    sprite = self.idle_left
+            screen.blit(sprite, (self.playerx - offset.x, self.playery - offset.y))
+            #HP BAR
+            bar_w = self.SpriteWidth
+            bar_h = 6
+            x = self.playerx - offset.x
+            y = self.playery - 10 - offset.y
+            hp = max(0, min(self.health, self.player_maxhp))
+            ratio = hp / self.player_maxhp if self.player_maxhp > 0 else 0
+            pygame.draw.rect(screen, RED,   (x, y, bar_w, bar_h))
+            pygame.draw.rect(screen, GREEN, (x, y, int(bar_w * ratio), bar_h))
+            #AGGRO CIRCLE
+            if self.show_aggro:
+                aggroradius_x = int(self.playerx + self.SpriteWidth // 2 - offset.x)
+                aggroradius_y = int(self.playery + self.SpriteHeight // 2 - offset.y)
+                pygame.draw.circle(screen, BLUE, (aggroradius_x, aggroradius_y),self.aggro_radius, 1)
+        else:
+            #normal behavior - walk idle
+            super().draw(screen, offset)
+        #LASER
         if self.laser_state in ("telegraph", "firing") and self._beam_p1 is not None:
             screenwidth, screenheight = pygame.display.get_surface().get_size()
             overlay = pygame.Surface((screenwidth, screenheight), pygame.SRCALPHA)
-            s1 = (int(self._beam_p1[0] - offset.x), int(self._beam_p1[1] - offset.y)) #world coordinate to screen coordinate of laser start and end
+            originx, originy = self.Beam_Origin()
+            dx = (self._beam_p2[0] - self._beam_p1[0]) / self.laser_range
+            dy = (self._beam_p2[1] - self._beam_p1[1]) / self.laser_range
+            self._beam_p1 = (originx, originy)
+            self._beam_p2 = (originx + dx * self.laser_range,originy + dy * self.laser_range)
+            s1 = (int(self._beam_p1[0] - offset.x), int(self._beam_p1[1] - offset.y))
             s2 = (int(self._beam_p2[0] - offset.x), int(self._beam_p2[1] - offset.y))
-
             if self.laser_state == "telegraph":
-                alpha = 110  #more transparent
-                vis_width = self.telegraph_width
-            else: #laser shot
+                alpha = 110
+                vis_width = self.telegraph_width #more transparent
+            else:#laser shot
                 alpha = 220
                 vis_width = self.laser_width
             pygame.draw.line(overlay, (PINK[0], PINK[1], PINK[2], alpha), s1, s2, vis_width)
@@ -1863,15 +2294,11 @@ class LevelSelectMenu(PauseMenu):
     def draw(self, screen):
         overlay = self.Dim(200)
         screen.blit(overlay, (0, 0))
-
         panel = self.get_level_select_panel_rect()
-
         pygame.draw.rect(screen, (40, 40, 40), panel) #main panel
         pygame.draw.rect(screen, WHITE, panel, 2)
-
         title = FONT.render("Level Select", True, WHITE)
         screen.blit(title, (panel.x + 24, panel.y + 18))
-
         mousex, mousey = pygame.mouse.get_pos()
         boxes = self.level_select_boxes()
 
@@ -1887,7 +2314,6 @@ class LevelSelectMenu(PauseMenu):
 
             pygame.draw.rect(screen, color, rect) #level button
             pygame.draw.rect(screen, WHITE, rect, 2)
-
             label = FONT.render(str(levelnumb + 1), True, WHITE)
             labelwidth, lableheight = label.get_size()
             screen.blit(label, (rect.x + (rect.w - labelwidth)//2, rect.y + (rect.h - lableheight)//2))
@@ -2030,12 +2456,11 @@ class MenuManager:
     def switch_level(self, idx):
         self.level_switch(idx)
         self.unlocked_levels = self.get_unlocked_levels()
-
+#Constants
 health_bar = Healthbar(30, 25, 300, 10)
 
 screen_size_x = 700
 screen_size_y = 500
-
 size = (screen_size_x, screen_size_y)
 screen = pygame.display.set_mode(size, pygame.RESIZABLE)
 pygame.display.set_caption("My Game")
@@ -2058,6 +2483,9 @@ auto = Auto(camera, player)
 camera.setmethod(follow)
 crossed = False
 
+PATH_NODES = []
+PATH_GRAPH = {}
+PATH_NODES, PATH_GRAPH = Reachability_Graph(platforms)
 #WORLDEDITOR
 EDITOR_ENABLED = False
 editor_selected = None  #currently selected platform
@@ -2131,11 +2559,12 @@ while not done:
                 camera.setmethod(auto)
             elif event.key == pygame.K_3:
                 camera.setmethod(border)
-            elif event.key == pygame.K_n: #SHORTCUT TO SWITCH TO NEXT LEVEL DELETE LATER
+            elif event.key == pygame.K_n:  #SHORTCUT TO SWITCH TO NEXT LEVEL DELETE LATER
                 current_level = (current_level + 1) % len(Level_list)
                 if current_level not in unlocked_levels:
                     unlocked_levels.append(current_level)
                 platforms, player, enemies, goals = load_level(Level_list[current_level])
+                PATH_NODES, PATH_GRAPH = Reachability_Graph(platforms)
                 camera = Camera(player)
                 follow = Follow(camera, player)
                 camera.setmethod(follow)
@@ -2144,12 +2573,16 @@ while not done:
             if editor_selected is not None:
                 sync_platform_to_level(Level_list[current_level], editor_selected)
                 save_sys.save_data(LEVELS, "levels")
+                # REBUILD NAVGRAPH AFTER EDIT
+                PATH_NODES, PATH_GRAPH = Reachability_Graph(platforms)
 
 
     if not manager.is_any_menu_open(): #if not open continue with world logic
         previous_top = player.playery
         for x in enemies:  
             x.Roam(player)  
+            if x.is_ranged:
+                x.Laser_State_Update(player)
         keys = pygame.key.get_pressed()
         player.movement(keys)
         player.grapple_input(keys, enemies)   
