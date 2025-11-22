@@ -739,6 +739,7 @@ class Player:
         self.attack_anim_max = 3   #frames per image for right/left
         self.attack_up_anim_max = 3
         self.attack_down_anim_max = 3
+        self.Alreadyhit_enemies = []
         #GRAPPLER
         self.is_grappling = False         #Is grapple active                      
         self.grapple_extending = False    #Rope flying to enemy 
@@ -872,7 +873,34 @@ class Player:
         #intialise as not set before first attack thrown and used in previous functions
         self.current_attack_rect = pygame.Rect(0, 0, 0, 0)
         self.current_attack_mask = None
+        #GRAPPLE EXPLOSION
+        self.explosion_frames = []
+        self.explosion_masks  = []
+        explosion_sizes = [
+            (450, 450),
+            (450, 450),
+            (450, 450),
+            (450, 450),
+            (450, 450),
+            (450, 450),
+            (450, 450),
+        ]
+        for i in range(len(explosion_sizes)):
+            img = pygame.image.load("explosion_" + str(i) + ".png").convert_alpha()
+            w, h = explosion_sizes[i]
+            img = pygame.transform.scale(img, (w, h))
+            self.explosion_frames.append(img)
+            self.explosion_masks.append(pygame.mask.from_surface(img))
 
+        self.explosion_playing = False
+        self.explosion_index = 0
+        self.explosion_anim_counter = 0
+        self.explosion_anim_max = 4
+        self.explosion_rect = pygame.Rect(0, 0, 0, 0)
+        self.explosion_mask = None
+        self.explosion_damage = 50
+        self.explosion_Alreadyhit_enemies = []
+        
         self.idle_right = self.walk_right[0]
         self.idle_left  = self.walk_left[0]
         self.walk_index = 0              #index of current animation frame
@@ -915,6 +943,7 @@ class Player:
             grapplex = int(self.grapple_tip.x - offset.x)
             grappley = int(self.grapple_tip.y - offset.y)
             pygame.draw.line(screen, WHITE, (playercentre_x, playercentre_y), (grapplex, grappley), 2)
+        self.draw_explosion(screen, offset)
 
     def movement(self, keys):
         if keys[pygame.K_d]:           
@@ -1015,6 +1044,7 @@ class Player:
         if keys[pygame.K_k] and not self.occupied and self.attack_cooldown == 0:
             self.occupied = True
             self.attack_direction = self.aim_direction
+            self.Alreadyhit_enemies = [] #reset
             if self.attack_direction in ("left", "right"):
                 frames = len(self.attack_right_frames) #number of pictures in animation loop
                 self.attack_frame = frames * self.attack_anim_max #numb frames stayed on each picture * numb of pictures
@@ -1050,6 +1080,7 @@ class Player:
             self.occupied = False
             self.attack_index = 0     #reset animation frame
             self.attack_anim_counter = 0
+            self.Alreadyhit_enemies = []
 
     def draw_Primary(self, screen, offset):
         if not self.occupied:
@@ -1289,12 +1320,47 @@ class Player:
                 
             if self.Player_Rect.colliderect(self.grapple_target.Player_Rect):
                 self.cancel_grapple()
+                self.start_explosion()
 
     def cancel_grapple(self):
         self.is_grappling = False
         self.grapple_extending = False
         self.grapple_pulling = False
         self.grapple_target = None
+
+    def start_explosion(self):
+        if len(self.explosion_frames) == 0:
+            return
+        self.explosion_playing = True
+        self.explosion_index = 0
+        self.explosion_anim_counter = 0
+        self.explosion_Alreadyhit_enemies = []   #Reset
+
+    def draw_explosion(self, screen, offset):
+        if not self.explosion_playing:
+            return
+
+        self.explosion_anim_counter += 1
+        if self.explosion_anim_counter >= self.explosion_anim_max:
+            self.explosion_anim_counter = 0
+            self.explosion_index += 1
+            if self.explosion_index >= len(self.explosion_frames):
+                self.explosion_playing = False
+                return
+
+        img  = self.explosion_frames[self.explosion_index]
+        mask = self.explosion_masks[self.explosion_index]
+        centrex = self.playerx + self.SpriteWidth // 2
+        centrey = self.playery + self.SpriteHeight // 2
+        draw_x = centrex - img.get_width() // 2
+        draw_y = centrey - img.get_height() // 2
+        #Update
+        self.explosion_rect = img.get_rect()
+        self.explosion_rect.x = draw_x
+        self.explosion_rect.y = draw_y
+        self.explosion_mask = mask
+
+        screen.blit(img, (draw_x - offset.x, draw_y - offset.y))
 
     def damage_modifier(self):
         total_seconds = timer.get_total_seconds()
@@ -1375,7 +1441,7 @@ class Melee_Enemy(Player):
         self.attack_direction = "right"
         self.Primary_width = 100
         self.Primary_height = 30
-        self.Primary_damage = 10
+        self.Primary_damage = 1
         self.is_ranged = False
         
         self.Enemy_Right_Attack = pygame.image.load("Attack_Right.png").convert_alpha()
@@ -2870,16 +2936,19 @@ while not done:
                     hit_something = True
                     break
 
-            #ensure only one hit is registered not multiple (e.g. hit two enemies same time or platform and enemies)
+            #PLAYER DAMAGE
             if hit_something == False:
                 for x in enemies:
+                    if x in player.Alreadyhit_enemies:
+                        continue
                     if player.Attack_Collision_Enemy(x):
                         hit_something = True  
                         x.health -= player.Primary_damage
+                        player.Alreadyhit_enemies.append(x)
                         if x.health <= 0:                 
                             if player.grapple_target is x:     
                                 player.cancel_grapple()           
-                            enemies.remove(x)                     
+                            enemies.remove(x)
                         break
 
             if hit_something: 
@@ -2897,6 +2966,20 @@ while not done:
                     player.vert_velocity = 12
                     player.touch_ground = False
             
+            #EXPLOSION DAMAGE
+            if player.explosion_playing and player.explosion_mask is not None:
+                for e in enemies[:]:
+                    if e in player.explosion_Alreadyhit_enemies:
+                        continue
+                    offset = e.Player_Rect.x - player.explosion_rect.x, e.Player_Rect.y - player.explosion_rect.y
+                    if player.explosion_mask.overlap(e.Player_Mask, offset):
+                        e.health -= player.explosion_damage
+                        player.explosion_Alreadyhit_enemies.append(e)
+                        if e.health <= 0:
+                            if player.grapple_target is e:
+                                player.cancel_grapple()
+                            enemies.remove(e)
+
             for x in enemies:
                 if not x.occupied: #dont check enemies not currently attacking
                     continue
