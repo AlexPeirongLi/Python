@@ -206,7 +206,7 @@ def build_path_nodes(platforms):
     nodes = [] #stores teleport coords for testign jumps left centre right
     plat_to_nodes = {} #dictionary maps platforms to their nodes left mid and right
 
-    idx = 0 #platform number
+    index = 0 #platform number
     for p in platforms:
         top = p.Hitbox_Rect.top
         left = p.Hitbox_Rect.left
@@ -215,18 +215,17 @@ def build_path_nodes(platforms):
         left_node_x   = left
         center_node_x = (left + right) // 2 - Simulation_Width // 2
         right_node_x  = right - Simulation_Width
-        base_name = "plat" + str(idx)
+        base_name = "plat" + str(index)
 
         n_left   = PathNode(left_node_x, stand_y, p, base_name + "_L")
         n_center = PathNode(center_node_x, stand_y, p, base_name + "_C")
         n_right  = PathNode(right_node_x, stand_y, p, base_name + "_R")
-
         nodes_index = len(nodes)
         nodes.append(n_left)
         nodes.append(n_center)
         nodes.append(n_right)
         plat_to_nodes[p] = [nodes_index, nodes_index + 1, nodes_index + 2]
-        idx += 1
+        index += 1
     return nodes, plat_to_nodes
 
 def Reachability_Graph(platforms):
@@ -236,10 +235,10 @@ def Reachability_Graph(platforms):
         graph[i] = []
 
     for p in plat_to_nodes: 
-        idxs = plat_to_nodes[p]
-        if len(idxs) == 3:
-            a, b, c = idxs[0], idxs[1], idxs[2] #add left centre right the connecting "nodes"
-            graph[a].append(b)
+        indices = plat_to_nodes[p]
+        if len(indices) == 3:
+            a, b, c = indices[0], indices[1], indices[2] #add left centre right the connecting "nodes"
+            graph[a].append(b) #make nodes on the same platform reachable
             graph[b].append(a)
             graph[b].append(c)
             graph[c].append(b)
@@ -277,8 +276,9 @@ def Reachability_Graph(platforms):
         i += 1
 
     i = 0
+    directions = [-1, 1]
     for n in nodes:
-        for direction in (-1, +1):
+        for direction in directions:
             landing_rect = Jump_Simulate(n.x, n.y, direction, platforms) #simulate jump left and right and all nodes on platform
             if landing_rect is None:
                 continue
@@ -343,26 +343,29 @@ def astar_search(Startnode_Index, Goalnode_Index, graph, nodes):
         return [Startnode_Index]
     nodes_left = [Startnode_Index] #nodes waiting to be processed
     came_from = {} #maps visited node to the node it came from
-    gn = {Startnode_Index: 0.0} #g(n) {index,distance}   heuristic cost == h(n)
+    gn = {Startnode_Index: 0} #g(n) {index,distance}   heuristic cost == h(n)
 
     while nodes_left:
+        #NEXT NODE TO EXPLORE
         best_nodeindex = nodes_left[0]
         fn = gn.get(best_nodeindex, 10**20) + heuristic_cost(best_nodeindex, Goalnode_Index, nodes) #gn.get get distance value of best_node if node doesnt exist return 10**20
         for n in nodes_left[1:]: #f(n) = g(n) + h(n) skip first node
             score = gn.get(n, 10**20) + heuristic_cost(n, Goalnode_Index, nodes)
             if score < fn:
                 fn = score #select node with smalles total cost to travel down
-                best_nodeindex = n #node closest to goal
-
+                best_nodeindex = n #next node to explore
+        
+        #FIND PATH
         current = best_nodeindex
         if current == Goalnode_Index:
             path = [current]
-            while current in came_from:
+            while current in came_from: #while key is current in came_from 
                 current = came_from[current] #traverse back in graph to previous node
                 path.append(current)
             path.reverse()
             return path #final path if found
 
+        #FIND SHORTEST NEIGHBOUR (DO ACTUAL PROCESS OF A STAR)
         nodes_left.remove(current)
         for neighbor in graph.get(current, []): #index of nodes reachable from current node
             step_cost = edge_cost(current, neighbor, nodes) #actual distance between current and its neigbours
@@ -477,19 +480,19 @@ def respawn_player():
     player.hurt_cooldown = player.hurt_cooldown_max
     player.cancel_grapple()
 
-def _manager_respawn():
+def Respawn():
     respawn_player()
 
-def _manager_switch_level(idx):
+def Switch_level(index):
     global current_level, platforms, player, enemies, goals, camera, follow, PATH_NODES, PATH_GRAPH
-    current_level = idx
+    current_level = index
     platforms, player, enemies, goals = load_level(Level_list[current_level])
     PATH_NODES, PATH_GRAPH = Reachability_Graph(platforms)
     camera = Camera(player)
     follow = Follow(camera, player)
     camera.setmethod(follow)
 
-def _manager_get_unlocked():
+def Unlocked_levels():
     return unlocked_levels
 
 def load_level(level_number):
@@ -630,7 +633,7 @@ class Platform:
         self.Hitbox_Rect = pygame.Rect(self.Drawn_Platform_Rect.x + Collision_Sprite_Platform.x, self.Drawn_Platform_Rect.y + Collision_Sprite_Platform.y, Collision_Sprite_Platform.w, Collision_Sprite_Platform.h)
         #x coordinates where platform wants to be drawn + offset, offset = (how far inside the sprite the first visible pixel is)
 
-    def _border_stop_y(self, x, w, platforms): #How tall border should be
+    def Border_stop_y(self, x, w, platforms): #How tall border should be
         base_top = self.Hitbox_Rect.top
         leftsideofbar = x
         rightsideofbar = x+w
@@ -653,7 +656,7 @@ class Platform:
         border_top = self.Hitbox_Rect.top
         left_x  = self.Hitbox_Rect.left
         right_x = self.Hitbox_Rect.right - self.borderwidth
-        left_stop = self._border_stop_y(left_x, self.borderwidth, platforms) #how far down the bar should extend
+        left_stop = self.Border_stop_y(left_x, self.borderwidth, platforms) #how far down the bar should extend
         left_h = max(0, border_top - left_stop) #height of bar
         if left_h > 0:
             self.left_edge_rect = pygame.Rect(left_x, border_top - left_h, self.borderwidth, left_h) #if bar height not 0 draw bar
@@ -662,7 +665,7 @@ class Platform:
             self.left_edge_rect = None
 
         #RIGHT BAR
-        right_stop = self._border_stop_y(right_x, self.borderwidth, platforms)
+        right_stop = self.Border_stop_y(right_x, self.borderwidth, platforms)
         right_h = max(0, border_top - right_stop)
 
         if right_h > 0:
@@ -671,7 +674,7 @@ class Platform:
         else:
             self.right_edge_rect = None
 
-    def editor_apply_geometry(self, x, y, width, height):
+    def update_platform(self, x, y, width, height):
         width = max(Minimum_Plat_Width, int(width))
         height = max(Minimum_Plat_Height, int(height))
         self.platformleftx = int(x)
@@ -885,7 +888,7 @@ class Player:
             (450, 450),
             (450, 450),
         ]
-        for i in range(len(explosion_sizes)):
+        for i in range(7):
             img = pygame.image.load("explosion_" + str(i) + ".png").convert_alpha()
             w, h = explosion_sizes[i]
             img = pygame.transform.scale(img, (w, h))
@@ -1110,7 +1113,7 @@ class Player:
             else:
                 list_len = len(self.attack_down_left_frames)
 
-        if speed != None and list_len != None and list_len != 0:
+        if speed != None and list_len != None:
             self.attack_anim_counter += 1
             if self.attack_anim_counter >= speed:  # speed = number of frames until picture is switched in animation
                 self.attack_anim_counter = 0  # switched so reset
@@ -1121,34 +1124,34 @@ class Player:
 
         # CHOOSE sprite + set
         if self.attack_direction == "right":
-            idx  = self.attack_index % len(self.attack_right_frames)
-            img  = self.attack_right_frames[idx]
-            mask = self.attack_right_masks[idx]
+            index  = self.attack_index % len(self.attack_right_frames)
+            img  = self.attack_right_frames[index]
+            mask = self.attack_right_masks[index]
 
         elif self.attack_direction == "left":
-            idx  = self.attack_index % len(self.attack_left_frames)
-            img  = self.attack_left_frames[idx]
-            mask = self.attack_left_masks[idx]
+            index  = self.attack_index % len(self.attack_left_frames)
+            img  = self.attack_left_frames[index]
+            mask = self.attack_left_masks[index]
 
         elif self.attack_direction == "down":
             if self.direction_facing == "right":
-                idx  = self.attack_index % len(self.attack_down_right_frames)
-                img  = self.attack_down_right_frames[idx]
-                mask = self.attack_down_right_masks[idx]
+                index  = self.attack_index % len(self.attack_down_right_frames)
+                img  = self.attack_down_right_frames[index]
+                mask = self.attack_down_right_masks[index]
             else:
-                idx  = self.attack_index % len(self.attack_down_left_frames)
-                img  = self.attack_down_left_frames[idx]
-                mask = self.attack_down_left_masks[idx]
+                index  = self.attack_index % len(self.attack_down_left_frames)
+                img  = self.attack_down_left_frames[index]
+                mask = self.attack_down_left_masks[index]
 
         elif self.attack_direction == "up":
             if self.direction_facing == "right":
-                idx  = self.attack_index % len(self.attack_up_right_frames)
-                img  = self.attack_up_right_frames[idx]
-                mask = self.attack_up_right_masks[idx]
+                index  = self.attack_index % len(self.attack_up_right_frames)
+                img  = self.attack_up_right_frames[index]
+                mask = self.attack_up_right_masks[index]
             else:
-                idx  = self.attack_index % len(self.attack_up_left_frames)
-                img  = self.attack_up_left_frames[idx]
-                mask = self.attack_up_left_masks[idx]
+                index  = self.attack_index % len(self.attack_up_left_frames)
+                img  = self.attack_up_left_frames[index]
+                mask = self.attack_up_left_masks[index]
         else:
             return
 
@@ -1274,6 +1277,10 @@ class Player:
             self.grapple_tip.x = playercentre_x
             self.grapple_tip.y = playercentre_y
             d = vec(enemycentre_x - playercentre_x, enemycentre_y - playercentre_y) #distance vector from eneemy to player
+            if d.length() == 0:
+                self.grapple_held = keys[pygame.K_l]
+                return                #if the enemy is exactly on player don't start grappling
+            
             if d.length() > 0: #if there is distance between player and enemy
                 self.grapple_dir = d.normalize() #direction of rope (ratio of x and y) prevenets this value from interfering in the speed of the grapple in (self.grapple_tip += self.grapple_dir * self.grapple_speed)
             else:                                  #only want grapple speed to modify the speed of grapple
@@ -1294,8 +1301,10 @@ class Player:
 
         if self.grapple_extending:                   
             self.grapple_tip += self.grapple_dir * self.grapple_speed #extend graple
-            if (self.grapple_tip - self.grapple_start).length_squared() > (self.grapple_max_length * self.grapple_max_length):
-                self.cancel_grapple() #stop grapple extending if above grapple limit
+            grapple_length_x = self.grapple_tip.x - self.grapple_start.x
+            grapple_length_y = self.grapple_tip.y - self.grapple_start.y
+            if (grapple_length_x*grapple_length_x + grapple_length_y*grapple_length_y) > (self.grapple_max_length * self.grapple_max_length):
+                self.cancel_grapple()
                 return
             elif self.grapple_target.Player_Rect.collidepoint(int(self.grapple_tip.x), int(self.grapple_tip.y)): #checks if grapple tip has entered the player rect
                 self.grapple_extending = False
@@ -1368,9 +1377,7 @@ class Player:
             return 1
         deaths = death_counter.get()
         #Deaths per minute
-        minutes = int(total_seconds) / 60
-        if minutes <= 0:
-            return 1
+        minutes = int(total_seconds) / 601
         rate = int(deaths) / minutes 
         #More death per time == less damage from enemies
         modifier = 1 / (1 + 0.5 * rate)
@@ -1530,13 +1537,13 @@ class Melee_Enemy(Player):
         # attack sprite
         self.draw_Primary(screen, offset)
 
-    def _start_return_to_center(self, cur_plat):
+    def Start_return_to_center(self, cur_plat):
         self.returning_to_center = True
         self.return_target_x = cur_plat.Hitbox_Rect.centerx
         self.stuck_frames = 0
         self._last_x_for_stuck = self.playerx
 
-    def _try_gap_jump(self, direction, cur_plat):
+    def Try_gap_jump(self, direction, cur_plat):
         if self.touch_ground == False:
             return False
 
@@ -1546,7 +1553,7 @@ class Melee_Enemy(Player):
             start_x = self.playerx + self.SpriteWidth - 1
         start_y = cur_plat.Hitbox_Rect.top - self.SpriteHeight
 
-        landing_plat = self._simulate_jump_path(start_x, start_y, direction)
+        landing_plat = self.Simulate_jump_path(start_x, start_y, direction)
         if landing_plat is None:
             return False
         if landing_plat is cur_plat:
@@ -1568,7 +1575,7 @@ class Melee_Enemy(Player):
             self.direction = -1
         return True
 
-    def _simulate_jump_path(self, startingx, startingy, direction):
+    def Simulate_jump_path(self, startingx, startingy, direction):
         hor_vel = direction * self.jump_hspeed
         vert_vel = self.jump_speed
         x = float(startingx)
@@ -1601,17 +1608,17 @@ class Melee_Enemy(Player):
         enemycentre_y = self.playery + self.SpriteHeight * 0.5                
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5             
         playercentre_y = player.playery + player.SpriteHeight * 0.5             
-        dx = playercentre_x - enemycentre_x                                                 
-        dy = playercentre_y - enemycentre_y
-        if (dx*dx + dy*dy) > (self.aggro_radius * self.aggro_radius):
+        differencex = playercentre_x - enemycentre_x                                                 
+        differencey = playercentre_y - enemycentre_y
+        if (differencex*differencex + differencey*differencey) > (self.aggro_radius * self.aggro_radius):
             return                                                   
-        horizontal_leniencyforvert = abs(dx) <= 20                            
+        horizontal_leniencyforvert = abs(differencex) <= 20                            
         if playercentre_y < enemycentre_y and horizontal_leniencyforvert:
             self.attack_direction = "up"                        
         elif playercentre_y > enemycentre_y and horizontal_leniencyforvert:
             self.attack_direction = "down"                         
         else:
-            if dx > 0:
+            if differencex > 0:
                 self.attack_direction = "right"
             else:
                 self.attack_direction = "left"
@@ -1658,13 +1665,11 @@ class Melee_Enemy(Player):
             self.Enemy_Attack_Up_Rect.x = ax
             self.Enemy_Attack_Up_Rect.y = ay
 
-    def _standing_on_platform(self):
+    def Standing_on_platform(self):
         feet_y = self.playery + self.SpriteHeight
         for p in self.platforms:
             box = p.Hitbox_Rect
-            if (self.playerx + self.SpriteWidth > box.left and
-                self.playerx < box.right and
-                abs(feet_y - box.top) <= 1):
+            if self.playerx + self.SpriteWidth > box.left and self.playerx < box.right and abs(feet_y - box.top) <= 1:
                 return p
         return None
 
@@ -1673,8 +1678,8 @@ class Melee_Enemy(Player):
             self.playerx += self.hor_velocity
             self.Player_Rect.topleft = self.Sprite_rect_pos()
             for p in self.platforms:
-                self.Platform_Collision_H(p)
-            self._apply_gravity_and_ground()
+                self.Platform_Collision_H(p)  
+            self.Vert_update()
 
             if self.touch_ground: #when land, clear jump state
                 self.is_gap_jumping = False
@@ -1686,9 +1691,9 @@ class Melee_Enemy(Player):
         enemycentre_y = self.playery + self.SpriteHeight * 0.5  
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
         playercentre_y = player.playery + player.SpriteHeight * 0.5
-        dx = playercentre_x - enemycentre_x
-        dy = playercentre_y - enemycentre_y
-        dist2 = dx*dx + dy*dy
+        differencex = playercentre_x - enemycentre_x
+        differencey = playercentre_y - enemycentre_y
+        dist2 = differencex*differencex + differencey*differencey
         in_range_now = dist2 <= (self.aggro_radius * self.aggro_radius)
 
         if in_range_now:
@@ -1704,7 +1709,7 @@ class Melee_Enemy(Player):
 
         in_aggro = self.aggro_active
         self.Attack_decide(player)
-        cur_plat = self._standing_on_platform() #platform enemy standing on
+        cur_plat = self.Standing_on_platform() #platform enemy standing on
         #If player is airborn
         if in_aggro and player.touch_ground == False and cur_plat is not None:
             if playercentre_x > enemycentre_x: #keep chasing horizontally towards the player's x
@@ -1727,7 +1732,7 @@ class Melee_Enemy(Player):
                 self.playerx = max_x
                 self.hor_velocity = 0
             self.Player_Rect.topleft = self.Sprite_rect_pos()
-            self._apply_gravity_and_ground()
+            self.Vert_update()
             self.Attackcooldown()
             return
 
@@ -1747,7 +1752,7 @@ class Melee_Enemy(Player):
                     hit_wall = True
             if hit_wall:
                 self.direction *= -1
-            self._apply_gravity_and_ground()
+            self.Vert_update()
             self.Attackcooldown()
             return
 
@@ -1812,9 +1817,9 @@ class Melee_Enemy(Player):
             
             if need_new_path:
                 goalx, goaly = player_nav_point(player, self.platforms) #center x of player, y level of platform under
-                start_idx = Closest_NodeIndex_toPoint(enemycentre_x, enemycentre_y, PATH_NODES)
-                goal_idx  = Closest_NodeIndex_toPoint(goalx, goaly, PATH_NODES)
-                new_path = astar_search(start_idx, goal_idx, PATH_GRAPH, PATH_NODES)
+                start_index = Closest_NodeIndex_toPoint(enemycentre_x, enemycentre_y, PATH_NODES)
+                goal_index  = Closest_NodeIndex_toPoint(goalx, goaly, PATH_NODES)
+                new_path = astar_search(start_index, goal_index, PATH_GRAPH, PATH_NODES)
 
                 if new_path:
                     self.current_path = new_path
@@ -1825,8 +1830,8 @@ class Melee_Enemy(Player):
                     self.path_pointer = 0
 
             if self.current_path and self.path_pointer < len(self.current_path): #not at end of path
-                node_idx = self.current_path[self.path_pointer]
-                target_node = PATH_NODES[node_idx]
+                node_index = self.current_path[self.path_pointer]
+                target_node = PATH_NODES[node_index]
                 target_x, target_y = Simulation_Centre(target_node)
 
                 if abs(enemycentre_x - target_x) < 4:
@@ -1866,8 +1871,8 @@ class Melee_Enemy(Player):
             player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
 
             if in_aggro == True and player_to_right == True and self.touch_ground == True:
-                if self._try_gap_jump(+1, cur_plat) == False: #cant jump
-                    self._start_return_to_center(cur_plat)
+                if self.Try_gap_jump(+1, cur_plat) == False: #cant jump
+                    self.Start_return_to_center(cur_plat)
             else:
                 self.direction = -1
 
@@ -1878,14 +1883,14 @@ class Melee_Enemy(Player):
             player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
 
             if in_aggro == True and player_to_left == True and self.touch_ground == True:
-                if self._try_gap_jump(-1, cur_plat) == False:
-                    self._start_return_to_center(cur_plat)
+                if self.Try_gap_jump(-1, cur_plat) == False:
+                    self.Start_return_to_center(cur_plat)
             else:
                 self.direction = 1
-        self._apply_gravity_and_ground()
+        self.Vert_update()
         self.Attackcooldown()
 
-    def _apply_gravity_and_ground(self):
+    def Vert_update(self): #gravity collisons etc
         if not self.touch_ground:
             self.vert_velocity += Gravity
             if self.vert_velocity > Terminal_velocity:
@@ -1961,7 +1966,8 @@ class Ranged_Enemy(Melee_Enemy):
             lengthalong = (playerx - enemyx) / ratiox
             if 0 <= lengthalong <= laser_range:  #check if player is in laser range
                 ycoord = enemyy + ratioy * lengthalong  #find y coordinate of laser at player x coordinate
-                return (player_rect.top - half_width) <= ycoord <= (player_rect.bottom + half_width)
+                if (player_rect.top - half_width) <= ycoord <= (player_rect.bottom + half_width):
+                    return True
             return False
         else:
             if ratioy == 0:
@@ -1970,7 +1976,8 @@ class Ranged_Enemy(Melee_Enemy):
             lengthalong = (playery - enemyy) / ratioy
             if 0 <= lengthalong <= laser_range:
                 xcoord = enemyx + ratiox * lengthalong
-                return (player_rect.left - half_width) <= xcoord <= (player_rect.right + half_width)
+                if (player_rect.left - half_width) <= xcoord <= (player_rect.right + half_width):
+                    return True
             return False
 
     def Enemy_Center(self):
@@ -2041,15 +2048,15 @@ class Ranged_Enemy(Melee_Enemy):
             ex, ey = self.Enemy_Center()
             hit = self.Laser_Collision(enemyx=ex,enemyy=ey, ratiox=(self._beam_p2[0] - self._beam_p1[0]) / self.laser_range, ratioy=(self._beam_p2[1] - self._beam_p1[1]) / self.laser_range, laser_range=self.laser_range, player_rect=player.Player_Rect, half_width=self.laser_width * 0.5)
             if hit:
-                dx = self._beam_p2[0] - self._beam_p1[0]
-                dy = self._beam_p2[1] - self._beam_p1[1]
-                if abs(dx) >= abs(dy):
-                    if dx > 0:
+                differencex = self._beam_p2[0] - self._beam_p1[0]
+                differencey = self._beam_p2[1] - self._beam_p1[1]
+                if abs(differencex) >= abs(differencey):
+                    if differencex > 0:
                         direction = "right"
                     else:
                         direction = "left"
                 else:
-                    if dy > 0:
+                    if differencey > 0:
                         direction = "down"
                     else:
                         direction = "up"  
@@ -2069,10 +2076,10 @@ class Ranged_Enemy(Melee_Enemy):
         enemycentre_y = self.playery + self.SpriteHeight * 0.5  
         playercentre_x = player.playerx + player.SpriteWidth  * 0.5  
         playercentre_y = player.playery + player.SpriteHeight * 0.5
-        dx = playercentre_x - enemycentre_x
-        dy = playercentre_y - enemycentre_y
-        in_aggro = (dx*dx + dy*dy) <= (self.aggro_radius * self.aggro_radius)
-        cur_plat = self._standing_on_platform()
+        differencex = playercentre_x - enemycentre_x
+        differencey = playercentre_y - enemycentre_y
+        in_aggro = (differencex*differencex + differencey*differencey) <= (self.aggro_radius * self.aggro_radius)
+        cur_plat = self.Standing_on_platform()
         #Return to centre
         if self.returning_to_center == True and cur_plat is not None:
             center_x = float(self.return_target_x)
@@ -2101,7 +2108,7 @@ class Ranged_Enemy(Melee_Enemy):
                 self.stuck_frames = 0
                 self._last_x_for_stuck = self.playerx
 
-            self._apply_gravity_and_ground()
+            self.Vert_update()
             self.Attackcooldown()
             return
 
@@ -2133,8 +2140,8 @@ class Ranged_Enemy(Melee_Enemy):
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
                 player_to_right = (player.playerx + player.SpriteWidth * 0.5) > (self.playerx + self.SpriteWidth * 0.5)
                 if in_aggro and player_to_right and self.touch_ground: #if enemy is on the right edge of platform and player further right test jump
-                    if self._try_gap_jump(+1, cur_plat) == False:
-                        self._start_return_to_center(cur_plat)
+                    if self.Try_gap_jump(+1, cur_plat) == False:
+                        self.Start_return_to_center(cur_plat)
                 else:
                     self.direction = -1
 
@@ -2143,12 +2150,12 @@ class Ranged_Enemy(Melee_Enemy):
                 self.Player_Rect.topleft = self.Sprite_rect_pos()
                 player_to_left = (player.playerx + player.SpriteWidth * 0.5) < (self.playerx + self.SpriteWidth * 0.5)
                 if in_aggro and player_to_left and self.touch_ground:
-                    if self._try_gap_jump(-1, cur_plat) == False: #dont jump if cant
-                        self._start_return_to_center(cur_plat)
+                    if self.Try_gap_jump(-1, cur_plat) == False: #dont jump if cant
+                        self.Start_return_to_center(cur_plat)
                 else:
                     self.direction = 1
 
-        self._apply_gravity_and_ground()
+        self.Vert_update()
         self.Attackcooldown()
 
     def draw(self, screen, offset):
@@ -2200,10 +2207,10 @@ class Ranged_Enemy(Melee_Enemy):
             screenwidth, screenheight = pygame.display.get_surface().get_size()
             overlay = pygame.Surface((screenwidth, screenheight), pygame.SRCALPHA)
             originx, originy = self.Beam_Origin()
-            dx = (self._beam_p2[0] - self._beam_p1[0]) / self.laser_range
-            dy = (self._beam_p2[1] - self._beam_p1[1]) / self.laser_range
+            differencex = (self._beam_p2[0] - self._beam_p1[0]) / self.laser_range
+            differencey = (self._beam_p2[1] - self._beam_p1[1]) / self.laser_range
             self._beam_p1 = (originx, originy)
-            self._beam_p2 = (originx + dx * self.laser_range,originy + dy * self.laser_range)
+            self._beam_p2 = (originx + differencex * self.laser_range,originy + differencey * self.laser_range)
             s1 = (int(self._beam_p1[0] - offset.x), int(self._beam_p1[1] - offset.y))
             s2 = (int(self._beam_p2[0] - offset.x), int(self._beam_p2[1] - offset.y))
             if self.laser_state == "telegraph":
@@ -2281,7 +2288,10 @@ class Grapple_Charge_Bar:
         self.full_hold_timer = 0
 
     def ready(self):
-        return self.charge >= self.max_charge
+        if self.charge >= self.max_charge:
+            return True
+        else:
+            return False
 
     def draw(self, surface):
         ratio = self.charge / self.max_charge
@@ -2314,7 +2324,7 @@ class PauseMenu:
         screenwidth, screenheight = self.Screen_size()
         return pygame.Rect((screenwidth - self.panel_width)//2, (screenheight - self.panel_height)//2, self.panel_width, self.panel_height)
 
-    def _pause_buttons(self):  # computes the three button rects
+    def Pause_buttons(self):  # computes the three button rects
         panel = self.get_pause_panel_rect()
         button_width = 220
         button_height = 48
@@ -2328,13 +2338,13 @@ class PauseMenu:
         return levelselect, controls, restart
 
     def get_pause_levelselect_button_rect(self):
-        return self._pause_buttons()[0]
+        return self.Pause_buttons()[0]
     
     def get_pause_controls_button_rect(self):
-        return self._pause_buttons()[1]
+        return self.Pause_buttons()[1]
     
     def get_pause_restart_button_rect(self):
-        return self._pause_buttons()[2]
+        return self.Pause_buttons()[2]
 
     def draw(self, screen):
         overlay = self.Dim(160)
@@ -2348,14 +2358,12 @@ class PauseMenu:
         screen.blit(title, (panel.x + 24, panel.y + 18)) #paste Paused in button
 
         mousex, mousey = pygame.mouse.get_pos()
-
         button1 = self.get_pause_levelselect_button_rect()
         button2 = self.get_pause_controls_button_rect()
-        btn_rs  = self.get_pause_restart_button_rect()
-
+        button_rs  = self.get_pause_restart_button_rect()
         hovered_1 = button1.collidepoint(mousex, mousey) #which button currently mouse ontop
         hovered_ct = button2.collidepoint(mousex, mousey)
-        hovered_rs = btn_rs.collidepoint(mousex, mousey)
+        hovered_rs = button_rs.collidepoint(mousex, mousey)
 
         #Level Select
         if hovered_1: #if hovered light grey box
@@ -2390,11 +2398,11 @@ class PauseMenu:
         else:
             color = (90, 90, 90)
             text_color = (220, 220, 220)
-        pygame.draw.rect(screen, color, btn_rs)
-        pygame.draw.rect(screen, WHITE, btn_rs, 2)
+        pygame.draw.rect(screen, color, button_rs)
+        pygame.draw.rect(screen, WHITE, button_rs, 2)
         label3 = FONT.render("Restart", True, text_color)
         width3, height3 = label3.get_size()
-        screen.blit(label3, (btn_rs.x + (btn_rs.w - width3)//2,btn_rs.y + (btn_rs.h - height3)//2))
+        screen.blit(label3, (button_rs.x + (button_rs.w - width3)//2,button_rs.y + (button_rs.h - height3)//2))
 
 
     def handle_event(self, event): #handles interaction with menus
@@ -2460,12 +2468,12 @@ class LevelSelectMenu(PauseMenu):
         indices = sorted(self.manager.unlocked_levels) #sorts already unlocked levels in order
         rects = []
         i = 0
-        for idx in indices:  # keep your variable name semantics
+        for index in indices:  # keep your variable name semantics
             rowcurrent = i // collumns #find which row the panel is on
             collumncurrent = i % collumns  #find which collumn the panel is in
             x = panel.x + padding + collumncurrent*(box_w + padding)
             y = panel.y + 70 + rowcurrent*(box_h + padding)
-            rects.append((idx, pygame.Rect(x, y, box_w, box_h)))  # return (level index, rect)
+            rects.append((index, pygame.Rect(x, y, box_w, box_h)))  # return (level index, rect)
             i += 1
         return rects
 
@@ -2503,19 +2511,19 @@ class LevelSelectMenu(PauseMenu):
             return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mx, my = pygame.mouse.get_pos()
-            for idx, rect in self.level_select_boxes():
+            for index, rect in self.level_select_boxes():
                 if rect.collidepoint(mx, my):
-                    self.manager.switch_level(idx)
+                    self.manager.switch_level(index)
                     self.close()
 
 class RestartMenu(PauseMenu):  # inherits open/close + helpers
-    def _panel(self):
+    def Panel(self):
         screenwidth, screenheight = self.Screen_size()
         panelwidth, panelheight = 420, 220
         return pygame.Rect((screenwidth - panelwidth)//2, (screenheight - panelheight)//2, panelwidth, panelheight)
 
-    def _buttons(self):
-        panel = self._panel()
+    def Buttons(self):
+        panel = self.Panel()
         button_w, button_h = 140, 46
         gap = 24
         y = panel.y + panel.h - button_h - 24
@@ -2527,41 +2535,39 @@ class RestartMenu(PauseMenu):  # inherits open/close + helpers
         overlay = self.Dim(180)
         screen.blit(overlay,(0,0))
 
-        panel = self._panel()
+        panel = self.Panel()
         pygame.draw.rect(screen,(50,50,50),panel) #restart panel
         pygame.draw.rect(screen,WHITE,panel,2)
 
         title = FONT.render("Restart level?", True, WHITE)
         screen.blit(title,(panel.x+24, panel.y+24))
 
-        btn_yes, btn_no = self._buttons()
+        button_yes, button_no = self.Buttons()
         mousex, mousey = pygame.mouse.get_pos()
 
-        # Yes
-        if btn_yes.collidepoint(mousex, mousey): #if hovered on yes
+        if button_yes.collidepoint(mousex, mousey): #if hovered on yes
             color = (110, 110, 110)
             text_color = WHITE
         else:
             color = (90, 90, 90)
             text_color = (220, 220, 220)
-        pygame.draw.rect(screen, color, btn_yes)
-        pygame.draw.rect(screen, WHITE, btn_yes, 2)
+        pygame.draw.rect(screen, color, button_yes)
+        pygame.draw.rect(screen, WHITE, button_yes, 2)
         Yestext = FONT.render("Yes", True, text_color)
         width, height = Yestext.get_size()
-        screen.blit(Yestext, (btn_yes.x + (btn_yes.w - width)//2, btn_yes.y + (btn_yes.h - height)//2))
+        screen.blit(Yestext, (button_yes.x + (button_yes.w - width)//2, button_yes.y + (button_yes.h - height)//2))
 
-        # No
-        if btn_no.collidepoint(mousex, mousey): #if hovered on no
+        if button_no.collidepoint(mousex, mousey): #if hovered on no
             color = (110, 110, 110)
             text_color = WHITE
         else:
             color = (90, 90, 90)
             text_color = (220, 220, 220)
-        pygame.draw.rect(screen, color, btn_no)
-        pygame.draw.rect(screen, WHITE, btn_no, 2)
+        pygame.draw.rect(screen, color, button_no)
+        pygame.draw.rect(screen, WHITE, button_no, 2)
         Notext = FONT.render("No", True, text_color)
         wn, hn = Notext.get_size()
-        screen.blit(Notext, (btn_no.x + (btn_no.w - wn)//2, btn_no.y + (btn_no.h - hn)//2))
+        screen.blit(Notext, (button_no.x + (button_no.w - wn)//2, button_no.y + (button_no.h - hn)//2))
 
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
@@ -2570,12 +2576,12 @@ class RestartMenu(PauseMenu):  # inherits open/close + helpers
             return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mx, my = pygame.mouse.get_pos()
-            btn_yes, btn_no = self._buttons()
-            if btn_yes.collidepoint(mx, my):
+            button_yes, button_no = self.Buttons()
+            if button_yes.collidepoint(mx, my):
                 self.manager.respawn_player()
                 self.close()
                 return True
-            if btn_no.collidepoint(mx, my):
+            if button_no.collidepoint(mx, my):
                 self.close()
                 self.manager.open_pause_menu()
                 return True
@@ -2631,8 +2637,8 @@ class MenuManager:
     def respawn_player(self):
         self.respawn()
 
-    def switch_level(self, idx):
-        self.level_switch(idx)
+    def switch_level(self, index):
+        self.level_switch(index)
         self.unlocked_levels = self.get_unlocked_levels()
 
 class Timer:
@@ -2728,7 +2734,7 @@ Minimum_Plat_Height = 20
 editor_enemy_selected = None
 enemy_drag_offset = (0, 0)
 
-manager = MenuManager(_manager_respawn, _manager_switch_level, _manager_get_unlocked)
+manager = MenuManager(Respawn, Switch_level, Unlocked_levels)
 timer = Timer()
 while not done:
     timer.update()
@@ -2838,7 +2844,7 @@ while not done:
                 if editor_mode == "move":
                     new_x = int(mousex - editor_drag_offset[0]) #compute topleft
                     new_y = int(mousey - editor_drag_offset[1])
-                    p.editor_apply_geometry(new_x, new_y, p.platformwidth, p.platformheight) #updates sprite/mask/hitbox
+                    p.update_platform(new_x, new_y, p.platformwidth, p.platformheight) #updates sprite/mask/hitbox
                 elif editor_mode == "resize" and selected_edge:
                     x0 = p.platformleftx
                     y0 = p.platformtop
@@ -2849,19 +2855,19 @@ while not done:
                     if selected_edge == "left":
                         new_left = min(mousex, right - Minimum_Plat_Width) #find the leftest edge
                         new_width = right - new_left
-                        p.editor_apply_geometry(int(new_left), y0, int(new_width), h0)
+                        p.update_platform(int(new_left), y0, int(new_width), h0)
                     elif selected_edge == "right":
                         new_right = max(mousex, x0 + Minimum_Plat_Width)
                         new_width = new_right - x0
-                        p.editor_apply_geometry(x0, y0, int(new_width), h0)
+                        p.update_platform(x0, y0, int(new_width), h0)
                     elif selected_edge == "top":
                         new_top = min(mousey, bottom - Minimum_Plat_Height)
                         new_height = bottom - new_top
-                        p.editor_apply_geometry(x0, int(new_top), w0, int(new_height))
+                        p.update_platform(x0, int(new_top), w0, int(new_height))
                     elif selected_edge == "bottom":
                         new_bottom = max(mousey, y0 + Minimum_Plat_Height)
                         new_height = new_bottom - y0
-                        p.editor_apply_geometry(x0, y0, w0, int(new_height))
+                        p.update_platform(x0, y0, w0, int(new_height))
 
             if editor_enemy_selected is not None and pygame.mouse.get_pressed()[0]:
                 mousex, mousey = world_mouse(camera)
